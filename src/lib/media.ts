@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import type { RoomCrypto, MsgCtx } from './roomCrypto';
+import { downloadRoomMedia, getRoomMediaUrls, isRoomMediaPath, removeRoomMedia, uploadRoomMedia, type MediaCredentials } from './mediaGateway';
 
 const BUCKET = 'cipherline-media';
 
@@ -12,6 +13,7 @@ export async function uploadEncryptedAudio(
   audioBlob: Blob,
   rc: RoomCrypto,
   ctx: MsgCtx,
+  creds: MediaCredentials,
   _onProgress?: (pct: number) => void,
 ): Promise<string> {
   const arrayBuffer = await audioBlob.arrayBuffer();
@@ -19,14 +21,7 @@ export async function uploadEncryptedAudio(
   const encryptedBlob = new Blob([encrypted], { type: 'application/octet-stream' });
   const path = `audio/${roomId}/${ctx.messageId}.webm`;
 
-  const { error } = await supabase.storage
-    .from(BUCKET)
-    .upload(path, encryptedBlob, {
-      contentType: 'application/octet-stream',
-      upsert: true,
-    });
-
-  if (error) throw error;
+  await uploadRoomMedia(creds, path, encryptedBlob, 'application/octet-stream');
   return path;
 }
 
@@ -34,12 +29,9 @@ export async function downloadAndDecryptAudio(
   storagePath: string,
   rc: RoomCrypto,
   ctx: MsgCtx,
+  creds: MediaCredentials,
 ): Promise<Blob> {
-  const { data, error } = await supabase.storage
-    .from(BUCKET)
-    .download(storagePath);
-
-  if (error || !data) throw error ?? new Error('Download failed');
+  const data = isRoomMediaPath(storagePath) ? await downloadRoomMedia(creds, storagePath) : await downloadImage(storagePath);
 
   const encryptedBuffer = await data.arrayBuffer();
   const decrypted = await rc.decryptBinary(encryptedBuffer, ctx);
@@ -55,6 +47,7 @@ export async function uploadEncryptedImage(
   imageBlob: Blob,
   rc: RoomCrypto,
   ctx: MsgCtx,
+  creds: MediaCredentials,
   _onProgress?: (pct: number) => void,
 ): Promise<string> {
   const arrayBuffer = await imageBlob.arrayBuffer();
@@ -62,14 +55,7 @@ export async function uploadEncryptedImage(
   const encryptedBlob = new Blob([encrypted], { type: 'application/octet-stream' });
   const path = `images/${roomId}/${ctx.messageId}.enc`;
 
-  const { error } = await supabase.storage
-    .from(BUCKET)
-    .upload(path, encryptedBlob, {
-      contentType: 'application/octet-stream',
-      upsert: true,
-    });
-
-  if (error) throw error;
+  await uploadRoomMedia(creds, path, encryptedBlob, 'application/octet-stream');
   return path;
 }
 
@@ -82,12 +68,9 @@ export async function downloadAndDecryptImage(
   storagePath: string,
   rc: RoomCrypto,
   ctx: MsgCtx,
+  creds: MediaCredentials,
 ): Promise<Blob> {
-  const { data, error } = await supabase.storage
-    .from(BUCKET)
-    .download(storagePath);
-
-  if (error || !data) throw error ?? new Error('Download failed');
+  const data = isRoomMediaPath(storagePath) ? await downloadRoomMedia(creds, storagePath) : await downloadImage(storagePath);
 
   const rawBuffer = await data.arrayBuffer();
 
@@ -103,25 +86,6 @@ export async function downloadAndDecryptImage(
 // ============================================================
 // AVATARES E FUNDOS (não cifrados — não têm roomCode)
 // ============================================================
-
-export async function uploadImage(
-  roomId: string,
-  messageId: string,
-  imageBlob: Blob,
-  _onProgress?: (pct: number) => void,
-): Promise<string> {
-  const path = `images/${roomId}/${messageId}.jpg`;
-
-  const { error } = await supabase.storage
-    .from(BUCKET)
-    .upload(path, imageBlob, {
-      contentType: 'image/jpeg',
-      upsert: true,
-    });
-
-  if (error) throw error;
-  return path;
-}
 
 export async function uploadAvatar(userId: string, imageBlob: Blob): Promise<string> {
   const path = `avatars/${userId}.jpg`;
@@ -156,7 +120,11 @@ export async function uploadBackgroundImage(
 
 // Gera um URL assinado (validade de 1 hora) para um ficheiro no bucket privado.
 // Retorna null se o ficheiro nao existir ou se houver erro.
-export async function getImageUrl(storagePath: string): Promise<string | null> {
+export async function getImageUrl(storagePath: string, creds?: MediaCredentials): Promise<string | null> {
+  if (storagePath.startsWith('rooms/')) {
+    if (!creds) return null;
+    try { return (await getRoomMediaUrls(creds, [storagePath]))[storagePath] ?? null; } catch { return null; }
+  }
   try {
     const { data, error } = await supabase.storage
       .from(BUCKET)
@@ -176,6 +144,7 @@ export function getPublicUrlSync(_storagePath: string): string {
 }
 
 export async function downloadImage(storagePath: string): Promise<Blob> {
+  if (isRoomMediaPath(storagePath)) throw new Error('Credenciais necessárias para descarregar media da sala.');
   const { data, error } = await supabase.storage
     .from(BUCKET)
     .download(storagePath);
@@ -183,7 +152,12 @@ export async function downloadImage(storagePath: string): Promise<Blob> {
   return data;
 }
 
-export async function deleteStorageFile(storagePath: string): Promise<void> {
+export async function deleteStorageFile(storagePath: string, creds?: MediaCredentials): Promise<void> {
+  if (isRoomMediaPath(storagePath)) {
+    if (!creds) throw new Error('Credenciais necessárias para apagar media da sala.');
+    await removeRoomMedia(creds, [storagePath]);
+    return;
+  }
   await supabase.storage.from(BUCKET).remove([storagePath]);
 }
 

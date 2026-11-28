@@ -66,9 +66,9 @@ type Channel = ReturnType<typeof supabase.channel>;
 const cursors = new Map<string, number>();
 
 export function isRoomAuthError(error: unknown): boolean {
-  const value = error as { message?: string; details?: string; hint?: string } | null;
-  const message = [value?.message, value?.details, value?.hint].filter(Boolean).join(' ');
-  return message.includes('INVALID_SECRET') || message.includes('NOT_IN_ROOM');
+  const value = error as { message?: string; details?: string; hint?: string; status?: number; context?: { status?: number; body?: unknown } } | null;
+  const message = [value?.message, value?.details, value?.hint, value?.context?.body].filter(Boolean).join(' ');
+  return value?.status === 401 || value?.context?.status === 401 || message.includes('UNAUTHORIZED') || message.includes('INVALID_SECRET') || message.includes('NOT_IN_ROOM');
 }
 
 function invalidCredentialsError(): Error {

@@ -3,10 +3,12 @@ import { motion } from 'framer-motion';
 import { Play, Pause, Lock } from 'lucide-react';
 import { downloadAndDecryptAudio } from '@/lib/media';
 import type { RoomCrypto } from '@/lib/roomCrypto';
+import type { MediaCredentials } from '@/lib/mediaGateway';
 
 interface AudioPlayerProps {
   storagePath: string;
   rc: RoomCrypto;
+  mediaCredentials: MediaCredentials;
   messageId: string;
   durationSeconds: number | null;
   isScrambled: boolean;
@@ -14,7 +16,7 @@ interface AudioPlayerProps {
   onPlay?: () => void;
 }
 
-export function AudioPlayer({ storagePath, rc, messageId, durationSeconds, isScrambled, onDecode, onPlay }: AudioPlayerProps) {
+export function AudioPlayer({ storagePath, rc, mediaCredentials, messageId, durationSeconds, isScrambled, onDecode, onPlay }: AudioPlayerProps) {
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -39,7 +41,7 @@ export function AudioPlayer({ storagePath, rc, messageId, durationSeconds, isScr
     setLoading(true);
     setError('');
     try {
-      const blob = await downloadAndDecryptAudio(storagePath, rc, { messageId, type: 'audio' });
+      const blob = await downloadAndDecryptAudio(storagePath, rc, { messageId, type: 'audio' }, mediaCredentials);
       const url = URL.createObjectURL(blob);
       setAudioUrl(url);
       onDecode();

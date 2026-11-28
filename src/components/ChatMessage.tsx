@@ -6,6 +6,7 @@ import { downloadAndDecryptImage } from '@/lib/media';
 import { CapsuleContent } from '@/components/CapsuleContent';
 import type { DecodedMessage, Reaction } from '@/types';
 import type { RoomCrypto } from '@/lib/roomCrypto';
+import type { MediaCredentials } from '@/lib/mediaGateway';
 
 const AudioPlayer = lazy(() => import('@/components/AudioPlayer').then(m => ({ default: m.AudioPlayer })));
 const ImageViewer = lazy(() => import('@/components/ImageViewer').then(m => ({ default: m.ImageViewer })));
@@ -16,6 +17,7 @@ interface ChatMessageProps {
   message: DecodedMessage;
   rc: RoomCrypto;
   participantId: string;
+  mediaCredentials: MediaCredentials;
   isOwner: boolean;
   onDestroy: (id: string) => void;
   onDeleteForMe: (id: string) => void;
@@ -28,7 +30,7 @@ interface ChatMessageProps {
   onVote?: (messageId: string, optionId: string) => void; // NOVO: Para as enquetes
 }
 
-export function ChatMessage({ message, rc, participantId, isOwner, onDestroy, onDeleteForMe, onReact, onReply, onReplyPrivate, onWhisper, onPin, onScrollToMessage, onVote }: ChatMessageProps) {
+export function ChatMessage({ message, rc, participantId, mediaCredentials, isOwner, onDestroy, onDeleteForMe, onReact, onReply, onReplyPrivate, onWhisper, onPin, onScrollToMessage, onVote }: ChatMessageProps) {
   const [displayText, setDisplayText] = useState('');
   const [destroyCountdown, setDestroyCountdown] = useState(0);
   const [showReactions, setShowReactions] = useState(false);
@@ -48,7 +50,7 @@ export function ChatMessage({ message, rc, participantId, isOwner, onDestroy, on
     let cancelled = false;
     (async () => {
       try {
-        const blob = await downloadAndDecryptImage(message.storagePath!, rc, { messageId: message.id, type: 'image' });
+        const blob = await downloadAndDecryptImage(message.storagePath!, rc, { messageId: message.id, type: 'image' }, mediaCredentials);
         if (cancelled) return;
         revokeUrl = URL.createObjectURL(blob);
         setThumbUrl(revokeUrl);
@@ -58,7 +60,7 @@ export function ChatMessage({ message, rc, participantId, isOwner, onDestroy, on
       cancelled = true;
       if (revokeUrl) URL.revokeObjectURL(revokeUrl);
     };
-  }, [message.id, message.messageType, message.storagePath, rc]);
+  }, [message.id, message.messageType, message.storagePath, rc, mediaCredentials]);
 
   // Refs para long-press: se estivessem em useState, cada setLongPressTimer
   // forcava re-render desnecessario e o timer perdia-se entre renders.
@@ -199,7 +201,7 @@ export function ChatMessage({ message, rc, participantId, isOwner, onDestroy, on
           <Suspense fallback={<span className="font-mono text-xs text-cyber-text-dim">CARREGANDO...</span>}>
             <AudioPlayer 
               storagePath={message.storagePath} 
-              rc={rc} messageId={message.id}
+              rc={rc} mediaCredentials={mediaCredentials} messageId={message.id}
               durationSeconds={message.durationSeconds} 
               isScrambled={false} 
               onDecode={() => {}} 
@@ -373,7 +375,7 @@ export function ChatMessage({ message, rc, participantId, isOwner, onDestroy, on
           </motion.div>
         </div>
       </div>
-      {showImageViewer && isImage && message.storagePath && (<Suspense fallback={null}><ImageViewer storagePath={message.storagePath} rc={rc} messageId={message.id} onClose={() => setShowImageViewer(false)} /></Suspense>)}
+      {showImageViewer && isImage && message.storagePath && (<Suspense fallback={null}><ImageViewer storagePath={message.storagePath} rc={rc} mediaCredentials={mediaCredentials} messageId={message.id} onClose={() => setShowImageViewer(false)} /></Suspense>)}
     </motion.div>
   );
 }
