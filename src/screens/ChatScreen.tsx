@@ -6,6 +6,7 @@ import { playSendSound, playReceiveSound } from '@/lib/audio';
 import { getDeviceId, getHiddenMessageIds, hideMessageLocally } from '@/lib/device';
 import { requestNotificationPermission, subscribeToPush, unsubscribeFromPush } from '@/lib/push';
 import { uploadEncryptedAudio, uploadEncryptedImage, uploadBackgroundImage, getImageUrl, deleteStorageFile } from '@/lib/media';
+import { uploadRoomMedia, removeRoomMedia } from '@/lib/mediaGateway';
 import { insertMessageSecure, deleteMessageSecure, reactSecure, unreactSecure, markReadSecure, updatePresenceSecure, upsertPasteSecure, updateRoomSecure, updateParticipantProfileSecure, updateRoomBurnConfigSecure, leaveRoomSecure, insertAiReplySecure, deleteParticipantCompletelySecure, togglePinMessageSecure, votePollSecure } from '@/lib/participant';
 import { PROFILE_COLUMNS } from '@/lib/columns';
 import { countParticipants, fetchParticipantBrief, fetchParticipantShowProfile, fetchParticipantUserId, fetchParticipants, fetchPaste, fetchRoomMediaPaths, fetchRoomSnapshot, isRoomAuthError, subscribeRoomEvents, type RoomCredentials, type RoomEventsUnsubscribe } from '@/lib/roomData';
@@ -193,7 +194,7 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
         setEditIsPublic(data.is_public || false);
         setIsSystemRoom(data.is_system_room || false);
         if (data.avatar_path) {
-          const url = await getImageUrl(data.avatar_path);
+          const url = await getImageUrl(data.avatar_path, roomCredentials);
           setRoomAvatarUrl(url);
         }
       }
@@ -238,9 +239,9 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
     try {
       const tempId = crypto.randomUUID();
       const path = `rooms/${roomId}/avatar-${tempId}.jpg`;
-      await supabase.storage.from('cipherline-media').upload(path, blob);
+      await uploadRoomMedia(roomCredentials, path, blob, 'image/jpeg');
       await supabase.from('rooms').update({ avatar_path: path }).eq('id', roomId);
-      const url = await getImageUrl(path);
+      const url = await getImageUrl(path, roomCredentials);
       setRoomAvatarUrl(url);
       setSystemMessage('AVATAR DA SALA ATUALIZADO'); setTimeout(() => setSystemMessage(''), 3000);
     } catch { setSystemMessage('FALHA AO ATUALIZAR AVATAR'); setTimeout(() => setSystemMessage(''), 3000); }
@@ -654,7 +655,7 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
       if (!await requireAiConsent()) return;
       setEivorakThinking(true); const recentContext = buildRecentContext(messages.slice(-10), contextIncluded); const urlMatch = userMessage.match(/https?:\/\/[^\s]+/i); const requestText = userMessage.replace(/@eivorak\b/i, '').trim() || userMessage; const cleanMessage = repliedTo ? `${repliedTo.messageType === 'text' ? `Mensagem a que respondeste (${repliedTo.senderNickname}):\n${repliedTo.plaintext}\n\n` : ''}Pedido:\n${requestText}` : requestText; let imageUrl: string | null = null;
       if (repliedTo?.messageType === 'image' && repliedTo.storagePath) {
-        try { const { downloadAndDecryptImage } = await import('@/lib/media'); const blob = await downloadAndDecryptImage(repliedTo.storagePath, rc, { messageId: repliedTo.id, type: 'image' }); imageUrl = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onloadend = () => resolve(reader.result as string); reader.onerror = reject; reader.readAsDataURL(blob); }); } catch { imageUrl = null; }
+        try { const { downloadAndDecryptImage } = await import('@/lib/media'); const blob = await downloadAndDecryptImage(repliedTo.storagePath, rc, { messageId: repliedTo.id, type: 'image' }, roomCredentials); imageUrl = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onloadend = () => resolve(reader.result as string); reader.onerror = reject; reader.readAsDataURL(blob); }); } catch { imageUrl = null; }
       }
       const { data, error } = await supabase.functions.invoke('eivorak-agent', { body: { message: cleanMessage, recentContext, linkUrl: urlMatch ? urlMatch[0] : null, imageUrl, isSystemRoom, participantId, participantSecret: participantSecret } });
       if (error || !data?.reply) { setSystemMessage(friendlyEivorakError(error, data)); setTimeout(() => setSystemMessage(''), 6000); return; }
@@ -677,7 +678,7 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
   const handleSendAudio = async (blob: Blob, durationSeconds: number, fileName: string | null, burnAfterListen: boolean) => {
     setShowAudioRecorder(false); maybeRequestPush(); setUploadProgress(0); const messageId = crypto.randomUUID(); const burnJson = burnConfig.seconds > 0 ? JSON.parse(JSON.stringify(burnConfig)) : null;
     try {
-      const storagePath = await uploadEncryptedAudio(roomId, blob, rc, { messageId, type: 'audio' }, setUploadProgress); const placeholder = await rc.encryptText('[audio]', { messageId, type: 'audio' });
+      const storagePath = await uploadEncryptedAudio(roomId, blob, rc, { messageId, type: 'audio' }, roomCredentials, setUploadProgress); const placeholder = await rc.encryptText('[audio]', { messageId, type: 'audio' });
       const msg = await insertMessageSecure({ roomId, participantId, secret: participantSecret, encryptedContent: placeholder, burnConfig: burnJson, messageType: 'audio', storagePath, durationSeconds, targetParticipantId: whisperTo?.id || null, burnAfterListen, fileName, messageId });
       if (msg) { if (!focusMode) playSendSound(); setPulseKey((k) => k + 1); setMessages((prev) => [...prev, { id: messageId, senderId: participantId, senderNickname: nickname, encryptedContent: placeholder, plaintext: '[audio]', createdAt: msg.created_at, isOwn: true, state: 'decoded', destroyAt: burnConfig.seconds > 0 ? Date.now() + (burnConfig.seconds * 1000) : null, burnConfig: burnConfig.seconds > 0 ? burnConfig : null, reactions: [], readBy: [], messageType: 'audio' as MessageType, storagePath, durationSeconds, replyToMessageId: null, replyToSenderNickname: null, replyToPlaintext: null, capsuleUnlockAt: null, senderDisplayName: null, senderAvatarUrl: null, targetParticipantId: whisperTo?.id || null, isPinned: false, pollData: null, burnAfterListen, fileName }]); setWhisperTo(null); }
     } catch { setSystemMessage('FALHA AO ENVIAR ÁUDIO'); setTimeout(() => setSystemMessage(''), 3000); } finally { setUploadProgress(null); }
@@ -686,7 +687,7 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
   const handleSendImage = async (blob: Blob) => {
     setShowImageUploader(false); maybeRequestPush(); setUploadProgress(0); const messageId = crypto.randomUUID(); const burnJson = burnConfig.seconds > 0 ? JSON.parse(JSON.stringify(burnConfig)) : null;
     try {
-      const storagePath = await uploadEncryptedImage(roomId, blob, rc, { messageId, type: 'image' }, setUploadProgress); const placeholder = await rc.encryptText('[image]', { messageId, type: 'image' });
+      const storagePath = await uploadEncryptedImage(roomId, blob, rc, { messageId, type: 'image' }, roomCredentials, setUploadProgress); const placeholder = await rc.encryptText('[image]', { messageId, type: 'image' });
       const msg = await insertMessageSecure({ roomId, participantId, secret: participantSecret, encryptedContent: placeholder, burnConfig: burnJson, messageType: 'image', storagePath, targetParticipantId: whisperTo?.id || null, messageId });
       if (msg) { if (!focusMode) playSendSound(); setPulseKey((k) => k + 1); setMessages((prev) => [...prev, { id: messageId, senderId: participantId, senderNickname: nickname, encryptedContent: placeholder, plaintext: '[image]', createdAt: msg.created_at, isOwn: true, state: 'decoded', destroyAt: burnConfig.seconds > 0 ? Date.now() + (burnConfig.seconds * 1000) : null, burnConfig: burnConfig.seconds > 0 ? burnConfig : null, reactions: [], readBy: [], messageType: 'image' as MessageType, storagePath, durationSeconds: null, replyToMessageId: null, replyToSenderNickname: null, replyToPlaintext: null, capsuleUnlockAt: null, senderDisplayName: null, senderAvatarUrl: null, targetParticipantId: whisperTo?.id || null, isPinned: false, pollData: null, burnAfterListen: false, fileName: null }]); setWhisperTo(null); }
     } catch { setSystemMessage('FALHA AO ENVIAR IMAGEM'); setTimeout(() => setSystemMessage(''), 3000); } finally { setUploadProgress(null); }
@@ -800,7 +801,7 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
         setTimeout(() => setSystemMessage(''), 3000);
         return;
       }
-      if (target?.storagePath) await supabase.storage.from('cipherline-media').remove([target.storagePath]).catch(() => {});
+      if (target?.storagePath) await removeRoomMedia(roomCredentials, [target.storagePath]).catch(() => {});
       setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, state: 'destroyed' as const } : m)));
     })();
   };
@@ -854,12 +855,12 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
     try { await deleteParticipantCompletelySecure(participantId, participantSecret); } catch {}
     if (SECURE_READS) {
       // A decisão usa o estado antes da remoção; a corrida de uma entrada simultânea já existia no comportamento anterior.
-      if (wasOnlyParticipant && removeMediaPaths.length > 0) await supabase.storage.from('cipherline-media').remove(removeMediaPaths).catch(() => {});
+      if (wasOnlyParticipant && removeMediaPaths.length > 0) await removeRoomMedia(roomCredentials, removeMediaPaths).catch(() => {});
     } else if (!isPermanent) {
       const { count } = await countParticipants(roomId);
       if (count === 0) {
         const { data: mediaMsgs } = await fetchRoomMediaPaths(roomCredentials);
-        if (mediaMsgs && mediaMsgs.length > 0) { const paths = mediaMsgs.map((m) => m.storage_path).filter(Boolean) as string[]; await supabase.storage.from('cipherline-media').remove(paths); }
+        if (mediaMsgs && mediaMsgs.length > 0) { const paths = mediaMsgs.map((m) => m.storage_path).filter(Boolean) as string[]; await removeRoomMedia(roomCredentials, paths); }
       }
     }
     onLeave();
@@ -1017,7 +1018,7 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
       <div ref={scrollContainerRef} onScroll={handleScroll} className="relative z-10 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4">
         <div className="mx-auto flex max-w-2xl flex-col gap-3">
           <div className="mb-4 text-center"><span className="font-mono text-[10px] tracking-widest text-cyber-text-faint"><Typewriter text={isSystemRoom ? "ESTÁS NA SALA DO EIVORAK. ELE VAI RESPONDER A TUDO." : "CANAL SEGURO ATIVO · MENSAGENS SÃO CIFRADAS PONTA-A-PONTA"} speed={20} showCursor={false} /></span></div>
-          <AnimatePresence>{messages.map((msg) => (<div key={msg.id} data-msg-id={msg.id} className="rounded transition-all duration-1000"><ChatMessage message={msg} rc={rc} participantId={participantId} isOwner={isOwner} onDestroy={handleDestroy} onDeleteForMe={handleDeleteForMe} onReact={handleReact} onReply={setReplyTo} onReplyPrivate={handleReplyPrivate} onWhisper={(m) => setWhisperTo({ id: m.senderId, nickname: m.senderNickname } as Participant)} onPin={handlePinMessage} onScrollToMessage={handleScrollToMessage} onVote={handleVote} /></div>))}</AnimatePresence>
+          <AnimatePresence>{messages.map((msg) => (<div key={msg.id} data-msg-id={msg.id} className="rounded transition-all duration-1000"><ChatMessage message={msg} rc={rc} participantId={participantId} mediaCredentials={roomCredentials} isOwner={isOwner} onDestroy={handleDestroy} onDeleteForMe={handleDeleteForMe} onReact={handleReact} onReply={setReplyTo} onReplyPrivate={handleReplyPrivate} onWhisper={(m) => setWhisperTo({ id: m.senderId, nickname: m.senderNickname } as Participant)} onPin={handlePinMessage} onScrollToMessage={handleScrollToMessage} onVote={handleVote} /></div>))}</AnimatePresence>
           {eivorakThinking && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex min-w-0 items-center gap-2"><span className="truncate font-mono text-xs text-cyber-magenta/70">EIVORAK ESTÁ PENSANDO</span><div className="flex shrink-0 gap-1">{[0, 1, 2].map((i) => <motion.span key={i} className="h-1 w-1 rounded-full bg-cyber-magenta" animate={{ opacity: [0.3, 1, 0.3] }} transition={{ duration: 0.8, repeat: Infinity, delay: i * 0.15 }} />)}</div></motion.div>)}
           {typingText && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex min-w-0 items-center gap-2"><span className="truncate font-mono text-xs text-cyber-cyan/60">{typingText}</span><div className="flex shrink-0 gap-1">{[0, 1, 2].map((i) => <motion.span key={i} className="h-1 w-1 rounded-full bg-cyber-cyan" animate={{ opacity: [0.3, 1, 0.3] }} transition={{ duration: 1, repeat: Infinity, delay: i * 0.2 }} />)}</div></motion.div>)}
           <div ref={messagesEndRef} />

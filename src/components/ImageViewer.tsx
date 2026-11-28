@@ -3,15 +3,17 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
 import { downloadAndDecryptImage } from '@/lib/media';
 import type { RoomCrypto } from '@/lib/roomCrypto';
+import type { MediaCredentials } from '@/lib/mediaGateway';
 
 interface ImageViewerProps {
   storagePath: string;
   rc: RoomCrypto;
+  mediaCredentials: MediaCredentials;
   messageId: string;
   onClose: () => void;
 }
 
-export function ImageViewer({ storagePath, rc, messageId, onClose }: ImageViewerProps) {
+export function ImageViewer({ storagePath, rc, mediaCredentials, messageId, onClose }: ImageViewerProps) {
   const [url, setUrl] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -21,7 +23,7 @@ export function ImageViewer({ storagePath, rc, messageId, onClose }: ImageViewer
 
     (async () => {
       try {
-        const blob = await downloadAndDecryptImage(storagePath, rc, { messageId, type: 'image' });
+        const blob = await downloadAndDecryptImage(storagePath, rc, { messageId, type: 'image' }, mediaCredentials);
         if (cancelled) return;
         revokeUrl = URL.createObjectURL(blob);
         setUrl(revokeUrl);
@@ -34,7 +36,7 @@ export function ImageViewer({ storagePath, rc, messageId, onClose }: ImageViewer
       cancelled = true;
       if (revokeUrl) URL.revokeObjectURL(revokeUrl);
     };
-  }, [storagePath, rc, messageId]);
+  }, [storagePath, rc, messageId, mediaCredentials]);
 
   return (
     <AnimatePresence>
