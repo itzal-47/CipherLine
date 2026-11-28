@@ -850,12 +850,12 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
         const { data: media, error: mediaError } = await fetchRoomMediaPaths(roomCredentials);
         if (isRoomAuthError(mediaError)) { onLeave(); return; }
         removeMediaPaths = (media ?? []).map((row) => row.storage_path).filter(Boolean) as string[];
+        if (removeMediaPaths.length > 0) await removeRoomMedia(roomCredentials, removeMediaPaths).catch(() => {});
       }
     }
     try { await deleteParticipantCompletelySecure(participantId, participantSecret); } catch {}
     if (SECURE_READS) {
       // A decisão usa o estado antes da remoção; a corrida de uma entrada simultânea já existia no comportamento anterior.
-      if (wasOnlyParticipant && removeMediaPaths.length > 0) await removeRoomMedia(roomCredentials, removeMediaPaths).catch(() => {});
     } else if (!isPermanent) {
       const { count } = await countParticipants(roomId);
       if (count === 0) {
