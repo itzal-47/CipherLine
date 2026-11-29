@@ -12,6 +12,7 @@ import { parseInviteUrl } from '@/lib/cryptoV2';
 import { getJoinToken, panicWipeCrypto } from '@/lib/roomCrypto';
 import type { Screen, UserProfile } from '@/types';
 import { PROFILE_COLUMNS } from '@/lib/columns';
+import { applyMode, getStoredMode } from '@/lib/themeMode';
 
 const ChatScreen = lazy(() => import('@/screens/ChatScreen').then((module) => ({ default: module.ChatScreen })));
 const DashboardScreen = lazy(() => import('@/screens/DashboardScreen').then((module) => ({ default: module.DashboardScreen })));
@@ -101,6 +102,8 @@ export default function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
+
+  useEffect(() => applyMode(getStoredMode()), []);
 
   useEffect(() => {
     const invite = parseInviteUrl(window.location.search + window.location.hash);
