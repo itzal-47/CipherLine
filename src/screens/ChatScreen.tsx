@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowDown, Send, AlertTriangle, Settings, Lock, Clock, X, Users, Smartphone, Monitor, Mic, Image as ImageIcon, Phone, Video, Reply, XCircle, WifiOff, Sparkles, FileText, Eye, EyeOff, Pin, MoreVertical, BarChart2, Brain, Camera, Hash, UserPlus } from 'lucide-react';
+import { ArrowDown, Send, AlertTriangle, Settings, Lock, Clock, X, Users, Smartphone, Monitor, Mic, Image as ImageIcon, Phone, Video, Reply, XCircle, Sparkles, FileText, Eye, EyeOff, Pin, BarChart2, Brain, Camera, Hash, UserPlus } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { playSendSound, playReceiveSound } from '@/lib/audio';
 import { getDeviceId, getHiddenMessageIds, hideMessageLocally } from '@/lib/device';
@@ -15,6 +15,7 @@ import { StatusDot } from '@/components/StatusDot';
 import { CopyButton } from '@/components/CopyButton';
 import { Typewriter } from '@/components/Typewriter';
 import { ChatMessage } from '@/components/ChatMessage';
+import { ChatHeader } from '@/components/chat/ChatHeader';
 import { AudioRecorder } from '@/components/AudioRecorder';
 import { ImageUploader } from '@/components/ImageUploader';
 import { CapsuleComposer } from '@/components/CapsuleComposer';
@@ -22,7 +23,7 @@ import { ChatBackground, type BackgroundMode } from '@/components/ChatBackground
 import { jsonToBurnConfig, createBurnConfig, type PollData } from '@/types';
 import type { DecodedMessage, Participant, Reaction, ReadReceipt, BurnConfig, MessageType } from '@/types';
 import { sendOnChannel, type SignalingMessage } from '@/lib/webrtc';
-import { hasPin, setPin, verifyPin } from '@/lib/pin';
+import { setPin, verifyPin } from '@/lib/pin';
 import { createRoomCrypto } from '@/lib/roomCrypto';
 import { buildServerPollData, mergePollData } from '@/lib/pollData';
 import { DECRYPT_FAILED, NO_KEY } from '@/lib/cryptoV2';
@@ -928,55 +929,8 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
   return (
     <div className="relative flex h-full flex-col">
       {bgUrl && <ChatBackground imageUrl={bgUrl} mode={bgMode} pulseKey={pulseKey} />}
-      <div className="glass clip-hud-sm relative z-20 flex items-center justify-between px-4 py-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex min-w-0 flex-col">
-            <div className="flex min-w-0 items-center gap-2">
-              {roomAvatarUrl ? (
-                <img
-                  src={roomAvatarUrl}
-                  alt=""
-                  className="h-6 w-6 shrink-0 rounded-full border border-cyber-green/30 object-cover glow-green"
-                />
-              ) : (
-                <motion.span animate={{ scale: [1, 1.15, 1] }} transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }} className="shrink-0"><Lock size={12} className="text-cyber-green glow-green" /></motion.span>
-              )}
-              <span className="truncate font-mono text-sm font-bold tracking-widest text-cyber-green glow-green">{roomName || roomCode}</span>
-              <span
-                title={cryptoVersion === 2 ? 'Cifragem versão 2: a chave vem do segredo do convite.' : 'Cifragem versão 1: o código da sala é a chave.'}
-                aria-label={cryptoVersion === 2 ? 'Cifragem versão 2: a chave vem do segredo do convite.' : 'Cifragem versão 1: o código da sala é a chave.'}
-                role="note"
-                className="shrink-0 font-mono text-[8px] text-cyber-text-faint"
-              >
-                {cryptoVersion === 2 ? 'CIFRAGEM V2' : 'CIFRAGEM V1 · LEGADO'}
-              </span>
-              <CopyButton text={roomCode} label="COPIAR" />
-              {roomName && <span className="shrink-0 font-mono text-[9px] tracking-widest text-cyber-text-faint">{roomCode}</span>}
-              {connectionStatus !== 'connected' && (
-                <motion.span animate={{ opacity: [0.4, 1, 0.4] }} transition={{ duration: 1.2, repeat: Infinity }} className={`flex shrink-0 items-center gap-1 font-mono text-[9px] tracking-widest ${connectionStatus === 'offline' ? 'text-red-400' : 'text-cyber-amber'}`}>
-                  <WifiOff size={10} />{connectionStatus === 'offline' ? 'OFFLINE' : 'RECONECTANDO...'}
-                </motion.span>
-              )}
-            </div>
-            <button onClick={() => setShowParticipantPanel(true)} className="mt-0.5 flex items-center gap-1.5">
-              <StatusDot online={onlineCount > 0} size={6} />
-              <span className="font-mono text-[10px] tracking-widest text-cyber-text-dim">{onlineCount > 0 ? `${onlineCount + 1} CONECTADO${onlineCount + 1 > 1 ? 'S' : ''}` : 'AGUARDANDO PARTICIPANTES'}</span>
-              <Users size={10} className="text-cyber-text-faint" />
-            </button>
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          
-          <button onClick={() => { 
-            if (!hasPin()) { setShowPinSetup(true); } 
-            else { setIsLocked(true); localStorage.setItem(`cipherline_locked_${roomId}`, 'true'); }
-          }} className="p-2 text-cyber-amber hover:text-cyber-amber/70 transition-colors" title="Bloquear Ecrã"><Lock size={18} /></button>
-
-          <button onClick={() => setShowMenu(true)} className="p-2 text-cyber-text-dim hover:text-cyber-text transition-colors" title="Menu"><MoreVertical size={18} /></button>
-
-          <button onClick={handleVoltar} className="flex items-center gap-1 font-mono text-xs tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-green ml-1" title="Voltar ao Dashboard"><ArrowDown className="rotate-90" size={14} />VOLTAR</button>
-        </div>
-      </div>
+      <ChatHeader roomName={roomName} roomCode={roomCode} roomAvatarUrl={roomAvatarUrl} cryptoVersion={cryptoVersion} connectionStatus={connectionStatus} onlineCount={onlineCount} onBack={handleVoltar} onParticipants={() => setShowParticipantPanel(true)} onCall={() => handleStartCall(false)} onMenu={() => setShowMenu(true)} />
+      {/* TODO T7-2b-1 pedaço 3: mover bloqueio, cópia, código e versão de cifra para o menu lateral. */}
 
       <AnimatePresence>
         {showMenu && (
