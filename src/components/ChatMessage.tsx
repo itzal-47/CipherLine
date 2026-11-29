@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Lock, Clock, Trash2, Check, CheckCheck, Reply, UserRound, Pin, Sparkles, BarChart2, FileText, VolumeX } from 'lucide-react';
+import { Lock, Clock, Trash2, Check, CheckCheck, Reply, UserRound, Pin, Sparkles, BarChart2, FileText } from 'lucide-react';
 import { playDestroySound } from '@/lib/audio';
 import { downloadAndDecryptImage } from '@/lib/media';
 import { CapsuleContent } from '@/components/CapsuleContent';
@@ -42,7 +42,6 @@ export function ChatMessage({ message, rc, participantId, mediaCredentials, isOw
   // NOVO: Estados para Transcrição e Áudio de 1x
   const [transcription, setTranscription] = useState<string | null>(null);
   const [isTranscribing, setIsTranscribing] = useState(false);
-  const [audioPlayed, setAudioPlayed] = useState(false);
 
   useEffect(() => {
     if (message.messageType !== 'image' || !message.storagePath) return;
@@ -188,14 +187,6 @@ export function ChatMessage({ message, rc, participantId, mediaCredentials, isOw
 
   const renderDecodedContent = () => {
     if (isAudio && message.storagePath) {
-      if (message.burnAfterListen && audioPlayed && !message.isOwn) {
-        return (
-          <div className="flex items-center gap-2 text-cyber-text-faint font-mono text-xs py-2">
-            <VolumeX size={16} /> ÁUDIO OUVIR UMA VEZ (JÁ REPRODUZIDO)
-          </div>
-        );
-      }
-
       return (
         <div className="min-w-0 flex flex-col gap-2">
           <Suspense fallback={<span className="font-mono text-xs text-cyber-text-dim">CARREGANDO...</span>}>
@@ -205,7 +196,7 @@ export function ChatMessage({ message, rc, participantId, mediaCredentials, isOw
               durationSeconds={message.durationSeconds} 
               isScrambled={false} 
               onDecode={() => {}} 
-              onPlay={() => setAudioPlayed(true)} // NOVO: Aciona o áudio de 1x
+              onPlay={() => {}}
             />
           </Suspense>
           
@@ -282,7 +273,6 @@ export function ChatMessage({ message, rc, participantId, mediaCredentials, isOw
             {message.senderAvatarUrl && <img src={message.senderAvatarUrl} alt="" className="h-4 w-4 rounded-full object-cover" />}
             <span className="break-all font-mono text-[10px] tracking-widest text-cyber-text-dim">{message.senderDisplayName || message.senderNickname}</span>
             {isWhisper && <span className="font-mono text-[9px] text-cyber-magenta ml-2 px-1 border border-cyber-magenta/30 rounded">SUSSURRO</span>}
-            {message.burnAfterListen && !isWhisper && <span className="font-mono text-[9px] text-cyber-amber ml-2 px-1 border border-cyber-amber/30 rounded">OUVIR 1X</span>}
           </div>
         )}
         

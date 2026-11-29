@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Mic, Square, X, Send, Upload, VolumeX } from 'lucide-react';
+import { Mic, Square, X, Send, Upload } from 'lucide-react';
 
 interface AudioRecorderProps {
   onSend: (blob: Blob, durationSeconds: number, fileName: string | null, burnAfterListen: boolean) => void;
@@ -14,7 +14,6 @@ export function AudioRecorder({ onSend, onCancel }: AudioRecorderProps) {
   const [previewBlob, setPreviewBlob] = useState<Blob | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
-  const [burnAfterListen, setBurnAfterListen] = useState(false);
   const [error, setError] = useState('');
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -111,7 +110,7 @@ export function AudioRecorder({ onSend, onCancel }: AudioRecorderProps) {
 
   const handleSend = () => {
     if (previewBlob) {
-      onSend(previewBlob, duration, fileName, burnAfterListen);
+      onSend(previewBlob, duration, fileName, false);
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     }
   };
@@ -168,14 +167,6 @@ export function AudioRecorder({ onSend, onCancel }: AudioRecorderProps) {
           <audio src={previewUrl} controls className="w-full h-10 custom-audio-player" />
 
           {fileName && <p className="font-mono text-[10px] text-cyber-cyan/60 truncate">FICHEIRO: {fileName}</p>}
-
-          {/* NOVO: BOTÃO DE OUVIR 1X */}
-          <button 
-            onClick={() => setBurnAfterListen(!burnAfterListen)} 
-            className={`flex items-center gap-2 w-fit px-3 py-1.5 font-mono text-[10px] tracking-widest transition-colors rounded border ${burnAfterListen ? 'border-cyber-amber bg-cyber-amber/10 text-cyber-amber' : 'border-cyber-border text-cyber-text-dim hover:text-cyber-text'}`}
-          >
-            <VolumeX size={12} /> OUVIR APENAS 1 VEZ
-          </button>
 
           <div className="flex gap-3 mt-2">
             <button onClick={handleDiscard} className="clip-hud-sm flex flex-1 items-center justify-center gap-2 border border-cyber-text-faint/30 px-4 py-3 font-mono text-xs tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-red">
