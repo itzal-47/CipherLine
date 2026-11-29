@@ -8,7 +8,26 @@
     <link rel="preload" href="/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/jetbrains-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0a0a0f" />
+    <meta name="theme-color" content="#090a0f" />
+    <script>
+      (function () {
+        var mode = 'dark';
+        try {
+          var stored = localStorage.getItem('cipherline_mode_v1');
+          if (stored === 'dark' || stored === 'light' || stored === 'auto') mode = stored;
+        } catch (_) {}
+        var prefersLight = false;
+        try {
+          prefersLight = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
+        } catch (_) {}
+        var light = mode === 'light' || (mode === 'auto' && prefersLight);
+        var resolved = light ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-mode', resolved);
+        document.documentElement.style.colorScheme = resolved;
+        var color = document.querySelector('meta[name="theme-color"]');
+        if (color) color.content = light ? '#eceee9' : '#090a0f';
+      })();
+    </script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -20,11 +39,17 @@
     <!-- Isto previne o ecrã branco enquanto o Vite/React carregam -->
     <style>
       html, body, #root {
-        background-color: #0a0a0f;
-        color: #c8ffd9;
+        background-color: rgb(var(--cyber-bg, 9 10 15));
+        color: rgb(var(--cyber-text, 217 244 231));
         margin: 0;
         padding: 0;
         height: 100%;
+      }
+      :root[data-mode='light'],
+      :root[data-mode='light'] body,
+      :root[data-mode='light'] #root {
+        background-color: #eceee9;
+        color: #10281d;
       }
     </style>
 

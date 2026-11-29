@@ -11,6 +11,7 @@ import { hasPin, setPin, clearPin } from '@/lib/pin';
 import type { UserProfile } from '@/types';
 import { PROFILE_COLUMNS } from '@/lib/columns';
 import { hasAiConsent, revokeAiConsent } from '@/lib/aiConsent';
+import { applyMode, getStoredMode, setStoredMode, type ThemeMode } from '@/lib/themeMode';
 
 function InstagramIcon({ size = 14, className = '' }: { size?: number; className?: string }) {
   return (
@@ -53,6 +54,13 @@ export function SettingsScreen({ profile, onClose, onSignOut, onAccountDeleted, 
   const [profileSaved, setProfileSaved] = useState(false);
   const [accountEmail, setAccountEmail] = useState('');
   const [aiConsentActive, setAiConsentActive] = useState(() => hasAiConsent());
+  const [mode, setMode] = useState<ThemeMode>(() => getStoredMode());
+
+  const handleSetMode = (nextMode: ThemeMode) => {
+    setMode(nextMode);
+    setStoredMode(nextMode);
+    applyMode(nextMode);
+  };
 
   // Fundo do Dashboard
   const [dashBgUrl, setDashBgUrl] = useState<string | null>(null);
@@ -256,6 +264,31 @@ export function SettingsScreen({ profile, onClose, onSignOut, onAccountDeleted, 
                     <button onClick={() => onSetTheme('overide')} className={`clip-hud-sm flex w-full items-center justify-between px-4 py-3 font-mono text-[10px] tracking-widest transition-colors ${theme === 'overide' ? 'border border-cyber-magenta/40 bg-cyber-magenta/10 text-cyber-magenta' : 'border border-cyber-border text-cyber-text-dim hover:text-cyber-text'}`}>
                       OVER RIDE — HOLOGRAMA VIBRANTE{theme === 'overide' && <span>●</span>}
                     </button>
+                  </div>
+                </div>
+
+                <div className="glass clip-hud-sm p-4">
+                  <div className="mb-2 flex items-center gap-2">
+                    <Palette size={14} className="text-cyber-green" />
+                    <span className="font-mono text-xs tracking-widest text-cyber-green">ASPETO</span>
+                  </div>
+                  <p className="mb-3 font-mono text-xs leading-relaxed text-cyber-text-dim">ESCOLHE COMO A CIPHERLINE SE APRESENTA.</p>
+                  <div className="flex flex-wrap gap-2" role="group" aria-label="Aspeto">
+                    {([
+                      ['dark', 'Escuro'],
+                      ['light', 'Claro'],
+                      ['auto', 'Automático'],
+                    ] as const).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={mode === value}
+                        onClick={() => handleSetMode(value)}
+                        className={mode === value ? 'ds-tab-on' : 'ds-tab'}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
                 </div>
 

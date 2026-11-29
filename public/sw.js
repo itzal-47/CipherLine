@@ -3,7 +3,7 @@
 // Versão: incrementar sempre que alterares este ficheiro,
 // para forçar a atualização nos clientes já instalados.
 // ============================================================
-const SW_VERSION = 'v1.3.0';
+const SW_VERSION = 'v1.4.0';
 const CACHE_NAME = `cipherline-static-${SW_VERSION}`;
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/favicon.svg', '/icon-192.png', '/offline.html'];
 const STATIC_URLS = new Set([
