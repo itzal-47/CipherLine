@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { Lock, Trash2, Check, CheckCheck, Reply, UserRound, Pin, Sparkles, BarChart2, FileText } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { playDestroySound } from '@/lib/audio';
@@ -73,7 +73,9 @@ export function ChatMessage({ message, rc, participantId, mediaCredentials, isOw
   const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const deleteChoiceRef = useRef<HTMLDivElement>(null);
   const firstMenuItemRef = useRef<HTMLButtonElement>(null);
+  const firstDeleteChoiceRef = useRef<HTMLButtonElement>(null);
   const hadActionsRef = useRef(false);
   const destroyTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   // Flag para nao chamar onDestroy repetidamente em cada tick de 200ms.
@@ -137,6 +139,18 @@ export function ChatMessage({ message, rc, participantId, mediaCredentials, isOw
       hadActionsRef.current = false;
     }
   }, [showActions]);
+
+  useEffect(() => {
+    if (showDeleteChoice) {
+      firstDeleteChoiceRef.current?.focus();
+      const closeOnEscape = (event: KeyboardEvent) => {
+        if (event.key === 'Escape') setShowDeleteChoice(false);
+      };
+      window.addEventListener('keydown', closeOnEscape);
+      return () => window.removeEventListener('keydown', closeOnEscape);
+    }
+    if (deleteChoiceRef.current) bubbleRef.current?.focus();
+  }, [showDeleteChoice]);
 
   const burnSeconds = message.burnConfig?.seconds ?? 0;
   const hasBurn = burnSeconds > 0;
@@ -314,7 +328,7 @@ export function ChatMessage({ message, rc, participantId, mediaCredentials, isOw
       return (
         <div className="min-w-0 w-full max-w-xs">
               <div className="mb-2 flex items-center gap-2 font-mono text-[11px] text-cyber-cyan">
-            <BarChart2 size={12} aria-hidden="true" /> Inquérito
+            <BarChart2 size={12} aria-hidden="true" /> Enquete
           </div>
           <p className="mb-3 font-sans text-[15.5px] font-bold text-cyber-text">{message.pollData.question}</p>
           <div className="space-y-2">
@@ -353,11 +367,13 @@ export function ChatMessage({ message, rc, participantId, mediaCredentials, isOw
   return (
     <motion.div layout={!reduceMotion} initial={reduceMotion ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={reduceMotion ? undefined : { opacity: 0, filter: 'blur(8px)', scale: 0.9 }} transition={{ duration: reduceMotion ? 0 : 0.2 }} className={`flex min-w-0 ${message.isOwn ? 'justify-end' : 'justify-start'}`}>
       <div className={`flex min-w-0 max-w-[80%] flex-col ${message.isOwn ? 'items-end' : 'items-start'}`}>
-        <div className={`mb-1 flex items-center gap-1.5 ${message.isOwn ? 'mr-1 justify-end' : 'ml-1'}`}>
+        {(!message.isOwn || isWhisper) && <div className={`mb-1 flex items-center gap-1.5 ${message.isOwn ? 'mr-1 justify-end' : 'ml-1'}`}>
+            {!message.isOwn && <>
             {message.senderAvatarUrl && <img src={message.senderAvatarUrl} alt="" className="h-4 w-4 rounded-full object-cover" />}
             <span className="break-all font-mono text-[11.5px] text-cyber-green">{message.senderDisplayName || message.senderNickname}</span>
+            </>}
             {isWhisper && <span className="ml-2 rounded border border-cyber-magenta/30 px-1 font-mono text-[11px] text-cyber-magenta">Sussurro</span>}
-        </div>
+        </div>}
         
         <div className="relative">
           <motion.div
@@ -408,13 +424,6 @@ export function ChatMessage({ message, rc, participantId, mediaCredentials, isOw
               </div>
             )}
 
-            <AnimatePresence>{showDeleteChoice && (
-                <motion.div initial={reduceMotion ? false : { opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={reduceMotion ? undefined : { opacity: 0, scale: 0.95 }} transition={{ duration: reduceMotion ? 0 : 0.2 }} className="ds-menu ds-glass absolute right-1 top-8 z-30">
-                  <button aria-label="Apagar só para mim" onClick={confirmDeleteForMe} className="ds-menu-item">Apagar só para mim</button>
-                  <button aria-label="Apagar para todos" onClick={confirmDeleteForEveryone} className="ds-menu-item text-cyber-red">Apagar para todos</button>
-                  <button aria-label="Cancelar eliminação" onClick={() => setShowDeleteChoice(false)} className="ds-menu-item text-cyber-text-dim">Cancelar</button>
-                </motion.div>
-            )}</AnimatePresence>
           </motion.div>
           <div className={`mt-1 flex items-center gap-1 font-mono text-[11px] text-cyber-text-dim ${message.isOwn ? 'justify-end' : 'justify-start'}`}>
             {message.isOwn && message.state === 'decoded' && (
@@ -427,6 +436,14 @@ export function ChatMessage({ message, rc, participantId, mediaCredentials, isOw
         </div>
       </div>
       {showImageViewer && isImage && message.storagePath && (<Suspense fallback={null}><ImageViewer storagePath={message.storagePath} rc={rc} mediaCredentials={mediaCredentials} messageId={message.id} onClose={() => setShowImageViewer(false)} /></Suspense>)}
+      {showDeleteChoice && createPortal(<>
+        <button type="button" aria-label="Fechar diálogo de apagar mensagem" onClick={() => setShowDeleteChoice(false)} className="ds-menu-backdrop fixed inset-0 z-[10000]" />
+        <div ref={deleteChoiceRef} role="dialog" aria-modal="true" aria-label="Apagar mensagem" className="ds-menu ds-glass fixed left-1/2 top-1/2 z-[10001] w-[280px] max-w-[calc(100vw-24px)] -translate-x-1/2 -translate-y-1/2">
+          <button ref={firstDeleteChoiceRef} aria-label="Apagar só para mim" onClick={confirmDeleteForMe} className="ds-menu-item">Apagar só para mim</button>
+          <button aria-label="Apagar para todos" onClick={confirmDeleteForEveryone} className="ds-menu-item text-cyber-red">Apagar para todos</button>
+          <button aria-label="Cancelar eliminação" onClick={() => setShowDeleteChoice(false)} className="ds-menu-item text-cyber-text-dim">Cancelar</button>
+        </div>
+      </>, document.body)}
       {showActions && createPortal(
         <>
           <button type="button" aria-label="Fechar menu da mensagem" onClick={() => setShowActions(false)} className="ds-menu-backdrop fixed inset-0 z-[10000] cursor-default" />
