@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Lock, Clock, Trash2, Check, CheckCheck, Reply, UserRound, Pin, Sparkles, BarChart2, FileText, VolumeX } from 'lucide-react';
+import { Lock, Clock, Trash2, Check, CheckCheck, Reply, UserRound, Pin, Sparkles, BarChart2, FileText } from 'lucide-react';
 import { playDestroySound } from '@/lib/audio';
 import { downloadAndDecryptImage } from '@/lib/media';
 import { CapsuleContent } from '@/components/CapsuleContent';
