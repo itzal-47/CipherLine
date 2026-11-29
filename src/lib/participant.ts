@@ -85,7 +85,7 @@ export async function verifyParticipant(
     p_secret: secret,
   });
 
-  if (error) return false;
+  if (error) throw error;
   return data === true;
 }
 
@@ -214,12 +214,13 @@ export async function upsertPasteSecure(
   secret: string,
   encryptedContent: string,
 ) {
-  await supabase.rpc('upsert_paste_secure', {
+  const { error } = await supabase.rpc('upsert_paste_secure', {
     p_room_id: roomId,
     p_participant_id: participantId,
     p_secret: secret,
     p_encrypted_content: encryptedContent,
   });
+  if (error) throw error;
 }
 
 export async function updateRoomSecure(params: {
@@ -258,10 +259,11 @@ export async function leaveRoomSecure(
   participantId: string,
   secret: string,
 ) {
-  await supabase.rpc('leave_room_secure', {
+  const { error } = await supabase.rpc('leave_room_secure', {
     p_participant_id: participantId,
     p_secret: secret,
   });
+  if (error) throw error;
 }
 
 export async function updateRoomBurnConfigSecure(
@@ -303,10 +305,11 @@ export async function deleteParticipantCompletelySecure(
   participantId: string,
   secret: string,
 ) {
-  await supabase.rpc('delete_participant_completely_secure', {
+  const { error } = await supabase.rpc('delete_participant_completely_secure', {
     p_participant_id: participantId,
     p_secret: secret,
   });
+  if (error) throw error;
 }
 
 export async function togglePinMessageSecure(

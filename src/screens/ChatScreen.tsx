@@ -123,6 +123,8 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
   const [pasteSaving, setPasteSaving] = useState(false);
   const pasteTextareaFocusedRef = useRef(false);
   const pasteSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pasteRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pasteEditVersionRef = useRef(0);
   const [showCapsuleComposer, setShowCapsuleComposer] = useState(false);
   const [showEivorakMenu, setShowEivorakMenu] = useState(false);
   const [includeRecentContext, setIncludeRecentContext] = useState(false);
@@ -220,6 +222,7 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
       if (connectionGraceTimerRef.current) clearTimeout(connectionGraceTimerRef.current);
       if (pasteSaveTimerRef.current) clearTimeout(pasteSaveTimerRef.current);
+      if (pasteRetryTimerRef.current) clearTimeout(pasteRetryTimerRef.current);
       typingTimeoutsRef.current.forEach((t) => clearTimeout(t));
       window.removeEventListener('offline', handleOffline); window.removeEventListener('online', handleOnline);
       roomDataUnsubscribeRef.current?.();
@@ -231,8 +234,37 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
   }, [roomId, userId, cryptoVersion, rc, roomCredentials, onLeave, participantSecret]);
 
   const loadPaste = async () => { try { const encrypted = await fetchPaste(roomCredentials); if (encrypted) { const plain = await rc.decryptText(encrypted, { messageId: roomId, type: 'paste' }); setPasteContent(plain === DECRYPT_FAILED || plain === NO_KEY ? '' : plain); } } catch (error) { if (isRoomAuthError(error)) onLeave(); } };
-  const savePaste = async (content: string) => { setPasteSaving(true); try { const encrypted = await rc.encryptText(content, { messageId: roomId, type: 'paste' }); await upsertPasteSecure(roomId, participantId, participantSecret, encrypted); } finally { setPasteSaving(false); } };
-  const handlePasteChange = (value: string) => { setPasteContent(value); if (pasteSaveTimerRef.current) clearTimeout(pasteSaveTimerRef.current); pasteSaveTimerRef.current = setTimeout(() => savePaste(value), 800); };
+  const savePaste = async (content: string, editVersion: number, retry = false) => {
+    if (editVersion !== pasteEditVersionRef.current) return;
+    setPasteSaving(true);
+    try {
+      const encrypted = await rc.encryptText(content, { messageId: roomId, type: 'paste' });
+      await upsertPasteSecure(roomId, participantId, participantSecret, encrypted);
+    } catch (error) {
+      if (isRoomAuthError(error)) {
+        onLeave();
+      } else if (editVersion === pasteEditVersionRef.current) {
+        setSystemMessage(retry ? 'NÃO FOI POSSÍVEL GUARDAR O TEXTO.' : 'FALHA AO GUARDAR O TEXTO. VAI TENTAR DE NOVO.');
+        setTimeout(() => setSystemMessage(''), 4000);
+        if (!retry) {
+          if (pasteRetryTimerRef.current) clearTimeout(pasteRetryTimerRef.current);
+          pasteRetryTimerRef.current = setTimeout(() => {
+            pasteRetryTimerRef.current = null;
+            void savePaste(content, editVersion, true);
+          }, 5000);
+        }
+      }
+    } finally {
+      if (editVersion === pasteEditVersionRef.current) setPasteSaving(false);
+    }
+  };
+  const handlePasteChange = (value: string) => {
+    setPasteContent(value);
+    const editVersion = ++pasteEditVersionRef.current;
+    if (pasteSaveTimerRef.current) clearTimeout(pasteSaveTimerRef.current);
+    if (pasteRetryTimerRef.current) { clearTimeout(pasteRetryTimerRef.current); pasteRetryTimerRef.current = null; }
+    pasteSaveTimerRef.current = setTimeout(() => { pasteSaveTimerRef.current = null; void savePaste(value, editVersion); }, 800);
+  };
 
   const handleUploadAvatar = async (blob: Blob) => {
     setShowAvatarUploader(false);
@@ -853,7 +885,17 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
         if (removeMediaPaths.length > 0) await removeRoomMedia(roomCredentials, removeMediaPaths).catch(() => {});
       }
     }
-    try { await deleteParticipantCompletelySecure(participantId, participantSecret); } catch {}
+    try {
+      await deleteParticipantCompletelySecure(participantId, participantSecret);
+    } catch (error) {
+      if (isRoomAuthError(error)) {
+        onLeave();
+        return;
+      }
+      setSystemMessage('FALHA AO SAIR. TENTA NOVAMENTE.');
+      setTimeout(() => setSystemMessage(''), 3000);
+      return;
+    }
     if (SECURE_READS) {
       // A decisão usa o estado antes da remoção; a corrida de uma entrada simultânea já existia no comportamento anterior.
     } else if (!isPermanent) {
