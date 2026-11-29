@@ -1,8 +1,10 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Lock, Clock, Trash2, Check, CheckCheck, Reply, UserRound, Pin, Sparkles, BarChart2, FileText } from 'lucide-react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
+import { Lock, Trash2, Check, CheckCheck, Reply, UserRound, Pin, Sparkles, BarChart2, FileText } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { playDestroySound } from '@/lib/audio';
 import { downloadAndDecryptImage } from '@/lib/media';
+import { computeMenuPosition } from '@/lib/menuPosition';
 import { CapsuleContent } from '@/components/CapsuleContent';
 import type { DecodedMessage, Reaction } from '@/types';
 import type { RoomCrypto } from '@/lib/roomCrypto';
@@ -11,7 +13,7 @@ import type { MediaCredentials } from '@/lib/mediaGateway';
 const AudioPlayer = lazy(() => import('@/components/AudioPlayer').then(m => ({ default: m.AudioPlayer })));
 const ImageViewer = lazy(() => import('@/components/ImageViewer').then(m => ({ default: m.ImageViewer })));
 
-const QUICK_EMOJIS = ['\u{1F44D}', '\u{1F525}', '\u{1F602}', '\u{1F62E}'];
+const QUICK_EMOJIS = ['👍', '🔥', '😂', '😮'];
 
 interface ChatMessageProps {
   message: DecodedMessage;
@@ -31,11 +33,12 @@ interface ChatMessageProps {
 }
 
 export function ChatMessage({ message, rc, participantId, mediaCredentials, isOwner, onDestroy, onDeleteForMe, onReact, onReply, onReplyPrivate, onWhisper, onPin, onScrollToMessage, onVote }: ChatMessageProps) {
+  const reduceMotion = useReducedMotion();
   const [displayText, setDisplayText] = useState('');
   const [destroyCountdown, setDestroyCountdown] = useState(0);
-  const [showReactions, setShowReactions] = useState(false);
   const [showDeleteChoice, setShowDeleteChoice] = useState(false);
   const [showActions, setShowActions] = useState(false);
+  const [menuPosition, setMenuPosition] = useState({ top: 12, left: 12 });
   const [showImageViewer, setShowImageViewer] = useState(false);
   const [thumbUrl, setThumbUrl] = useState('');
   
@@ -67,10 +70,87 @@ export function ChatMessage({ message, rc, participantId, mediaCredentials, isOw
   // Flag para o onClick saber que o long-press acabou de disparar
   // (evita que o click sintetico do browser feche o menu que abrimos).
   const longPressFiredRef = useRef(false);
-  const lastTapRef = useRef<number>(0);
+  const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const deleteChoiceRef = useRef<HTMLDivElement>(null);
+  const firstMenuItemRef = useRef<HTMLButtonElement>(null);
+  const firstDeleteChoiceRef = useRef<HTMLButtonElement>(null);
+  const hadActionsRef = useRef(false);
   const destroyTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   // Flag para nao chamar onDestroy repetidamente em cada tick de 200ms.
   const destroyFiredRef = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!showActions || !bubbleRef.current || !menuRef.current) return;
+    const updatePosition = () => {
+      if (!bubbleRef.current || !menuRef.current) return;
+      const anchor = bubbleRef.current.getBoundingClientRect();
+      const menu = menuRef.current.getBoundingClientRect();
+      const visualViewport = window.visualViewport;
+      const viewport = {
+        width: visualViewport?.width ?? window.innerWidth,
+        height: visualViewport?.height ?? window.innerHeight,
+      };
+      const position = computeMenuPosition({
+        anchor,
+        menu,
+        viewport,
+        align: message.isOwn ? 'right' : 'left',
+      });
+      setMenuPosition({
+        top: position.top + (visualViewport?.offsetTop ?? 0),
+        left: position.left + (visualViewport?.offsetLeft ?? 0),
+      });
+    };
+
+    updatePosition();
+    firstMenuItemRef.current?.focus();
+    window.addEventListener('resize', updatePosition);
+    window.visualViewport?.addEventListener('resize', updatePosition);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.visualViewport?.removeEventListener('resize', updatePosition);
+    };
+  }, [showActions, message.isOwn]);
+
+  useEffect(() => {
+    if (showActions) {
+      hadActionsRef.current = true;
+      const closeOnEscape = (event: KeyboardEvent) => {
+        if (event.key === 'Escape') setShowActions(false);
+      };
+      const closeOnScroll = (event: Event) => {
+        if (event.target instanceof Node && menuRef.current?.contains(event.target)) return;
+        setShowActions(false);
+      };
+      const closeOnVisualViewportScroll = () => setShowActions(false);
+      window.addEventListener('keydown', closeOnEscape);
+      window.addEventListener('scroll', closeOnScroll, true);
+      window.visualViewport?.addEventListener('scroll', closeOnVisualViewportScroll);
+      return () => {
+        window.removeEventListener('keydown', closeOnEscape);
+        window.removeEventListener('scroll', closeOnScroll, true);
+        window.visualViewport?.removeEventListener('scroll', closeOnVisualViewportScroll);
+      };
+    }
+    if (hadActionsRef.current) {
+      bubbleRef.current?.focus();
+      hadActionsRef.current = false;
+    }
+  }, [showActions]);
+
+  useEffect(() => {
+    if (showDeleteChoice) {
+      firstDeleteChoiceRef.current?.focus();
+      const closeOnEscape = (event: KeyboardEvent) => {
+        if (event.key === 'Escape') setShowDeleteChoice(false);
+      };
+      window.addEventListener('keydown', closeOnEscape);
+      return () => window.removeEventListener('keydown', closeOnEscape);
+    }
+    if (deleteChoiceRef.current) bubbleRef.current?.focus();
+  }, [showDeleteChoice]);
 
   const burnSeconds = message.burnConfig?.seconds ?? 0;
   const hasBurn = burnSeconds > 0;
@@ -136,8 +216,8 @@ export function ChatMessage({ message, rc, participantId, mediaCredentials, isOw
     return (
       <div className={`flex min-w-0 ${message.isOwn ? 'justify-end' : 'justify-start'}`}>
         <div className="clip-hud-sm border border-cyber-magenta/30 bg-cyber-magenta/5 px-4 py-3 text-cyber-magenta/60 flex items-center gap-2">
-          <Lock size={14} />
-          <span className="font-mono text-xs">SUSSURRO PARA @{message.senderNickname} (PRIVADO)</span>
+          <Lock size={14} aria-hidden="true" />
+          <span className="font-mono text-[11px]">Sussurro para @{message.senderNickname} (privado)</span>
         </div>
       </div>
     );
@@ -148,39 +228,58 @@ export function ChatMessage({ message, rc, participantId, mediaCredentials, isOw
     // emite ao soltar o dedo NAO deve fechar o menu que o long-press abriu.
     if (longPressFiredRef.current) {
       longPressFiredRef.current = false;
-      return;
-    }
-    if (message.state === 'decoded') {
-      const now = Date.now();
-      if (now - lastTapRef.current < 350) {
-        setShowReactions((s) => !s);
-        setShowActions(false);
-      } else {
-        setShowActions((s) => !s);
-      }
-      lastTapRef.current = now;
     }
   };
 
-  const handleDelete = (e: React.MouseEvent) => { e.stopPropagation(); setShowDeleteChoice(true); };
   const confirmDeleteForEveryone = () => { setShowDeleteChoice(false); playDestroySound(); onDestroy(message.id); };
   const confirmDeleteForMe = () => { setShowDeleteChoice(false); onDeleteForMe(message.id); };
 
-  const handleLongPressStart = () => {
+  const handleLongPressStart = (event: React.PointerEvent<HTMLDivElement>) => {
     if (message.state !== 'decoded') return;
+    if ((event.target as HTMLElement).closest('button, a, input, audio')) return;
     longPressFiredRef.current = false;
+    pointerStartRef.current = { x: event.clientX, y: event.clientY };
     longPressTimerRef.current = setTimeout(() => {
       longPressFiredRef.current = true;
       setShowActions(true);
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate?.(10);
       longPressTimerRef.current = null;
-    }, 500);
+    }, 450);
   };
 
-  const handleLongPressEnd = () => {
+  const cancelLongPress = () => {
     if (longPressTimerRef.current) {
       clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
     }
+    pointerStartRef.current = null;
+  };
+
+  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const start = pointerStartRef.current;
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) cancelLongPress();
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (message.state !== 'decoded' || !['Enter', ' '].includes(event.key)) return;
+    event.preventDefault();
+    setShowActions(true);
+  };
+
+  const handleMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const items = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
+    if (items.length === 0) return;
+    event.preventDefault();
+    const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+    const nextIndex = event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? items.length - 1
+        : currentIndex < 0
+          ? (event.key === 'ArrowDown' ? 0 : items.length - 1)
+          : (currentIndex + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items[nextIndex]?.focus();
   };
 
   const readByNames = message.readBy.map((r) => r.participant_id).filter((id) => id !== message.senderId);
@@ -189,7 +288,7 @@ export function ChatMessage({ message, rc, participantId, mediaCredentials, isOw
     if (isAudio && message.storagePath) {
       return (
         <div className="min-w-0 flex flex-col gap-2">
-          <Suspense fallback={<span className="font-mono text-xs text-cyber-text-dim">CARREGANDO...</span>}>
+          <Suspense fallback={<span className="font-mono text-[11px] text-cyber-text-dim">A carregar…</span>}>
             <AudioPlayer 
               storagePath={message.storagePath} 
               rc={rc} mediaCredentials={mediaCredentials} messageId={message.id}
@@ -205,14 +304,14 @@ export function ChatMessage({ message, rc, participantId, mediaCredentials, isOw
             <button 
               onClick={(e) => { e.stopPropagation(); setIsTranscribing(true); setTimeout(() => { setIsTranscribing(false); setTranscription("EiVORAK: A transcrição de áudio será ativada no próximo passo."); }, 2000); }}
               disabled={isTranscribing}
-              className="flex items-center gap-1 font-mono text-[9px] text-cyber-cyan/60 hover:text-cyber-cyan transition-colors w-fit"
+              className="flex min-h-11 items-center gap-1 font-mono text-[11px] text-cyber-cyan/80 hover:text-cyber-cyan transition-colors w-fit"
             >
-              <FileText size={10} /> {isTranscribing ? 'A TRANSCREVER...' : 'TRANSCREVER ÁUDIO'}
+              <FileText size={14} aria-hidden="true" /> {isTranscribing ? 'A transcrever…' : 'Transcrever áudio'}
             </button>
           )}
           {transcription && (
             <div className="mt-1 border-l-2 border-cyber-cyan/30 bg-cyber-cyan/5 px-2 py-1">
-              <p className="font-sans text-xs text-cyber-text-dim italic">"{transcription}"</p>
+              <p className="font-sans text-[12px] text-cyber-text-dim italic">“{transcription}”</p>
             </div>
           )}
         </div>
@@ -220,7 +319,7 @@ export function ChatMessage({ message, rc, participantId, mediaCredentials, isOw
     }
 
     if (isImage && message.storagePath) {
-      return (<div className="relative min-w-0"><motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="relative overflow-hidden clip-hud-sm"><img src={thumbUrl} alt="img" className="max-h-64 w-full cursor-pointer object-cover" onClick={(e) => { e.stopPropagation(); setShowImageViewer(true); }} /></motion.div></div>);
+      return (<div className="relative min-w-0"><motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="relative overflow-hidden clip-hud-sm"><button type="button" aria-label="Abrir imagem da mensagem" onClick={(e) => { e.stopPropagation(); setShowImageViewer(true); }} className="block min-h-11 w-full"><img src={thumbUrl} alt="" width="320" height="256" className="max-h-64 w-full cursor-pointer object-cover" /></button></motion.div></div>);
     }
 
     if (isCapsule) return <CapsuleContent message={message} rc={rc} />;
@@ -228,10 +327,10 @@ export function ChatMessage({ message, rc, participantId, mediaCredentials, isOw
     if (isPoll && message.pollData) {
       return (
         <div className="min-w-0 w-full max-w-xs">
-          <div className="mb-2 flex items-center gap-2 font-mono text-[10px] tracking-widest text-cyber-cyan">
-            <BarChart2 size={12} /> ENQUETE
+              <div className="mb-2 flex items-center gap-2 font-mono text-[11px] text-cyber-cyan">
+            <BarChart2 size={12} aria-hidden="true" /> Enquete
           </div>
-          <p className="mb-3 font-sans text-sm font-bold text-cyber-text">{message.pollData.question}</p>
+          <p className="mb-3 font-sans text-[15.5px] font-bold text-cyber-text">{message.pollData.question}</p>
           <div className="space-y-2">
             {message.pollData.options.map((opt) => {
               const totalVotes = message.pollData!.options.reduce((acc, o) => acc + o.votes.length, 0);
@@ -242,94 +341,78 @@ export function ChatMessage({ message, rc, participantId, mediaCredentials, isOw
                 <button 
                   key={opt.id}
                   onClick={(e) => { e.stopPropagation(); if(onVote) onVote(message.id, opt.id); }}
-                  className={`relative w-full overflow-hidden text-left clip-hud-sm border px-3 py-2 text-xs font-mono transition-colors ${
+                  className={`relative min-h-11 w-full overflow-hidden text-left clip-hud-sm border px-3 py-2 text-[12px] font-mono transition-colors ${
                     myVote ? 'border-cyber-green/50 text-cyber-green' : 'border-cyber-border text-cyber-text-dim hover:border-cyber-cyan/50'
                   }`}
                 >
                   <div className="absolute inset-0 bg-cyber-green/10 transition-all" style={{ width: `${percent}%` }} />
                   <div className="relative z-10 flex justify-between items-center">
                     <span>{opt.text}</span>
-                    <span className="text-[10px] opacity-70">{percent}%</span>
+                    <span className="text-[11px] opacity-80">{percent}%</span>
                   </div>
                 </button>
               );
             })}
           </div>
-          <p className="mt-2 text-[9px] font-mono text-cyber-text-faint text-right">
+          <p className="mt-2 text-[11px] font-mono text-cyber-text-faint text-right">
             {message.pollData.options.reduce((acc, o) => acc + o.votes.length, 0)} votos
           </p>
         </div>
       );
     }
 
-    return (<div className="relative min-w-0"><p className="min-w-0 break-words whitespace-pre-wrap font-sans text-sm leading-relaxed text-cyber-text" style={{ overflowWrap: 'break-word', wordBreak: 'break-word' }}>{displayText || message.plaintext}</p></div>);
+    return (<div className="relative min-w-0"><p className="min-w-0 break-words whitespace-pre-wrap font-sans text-[15.5px] leading-[1.38] text-cyber-text" style={{ overflowWrap: 'break-word', wordBreak: 'break-word' }}>{displayText || message.plaintext}</p></div>);
   };
 
   return (
-    <motion.div layout initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, filter: 'blur(8px)', scale: 0.9 }} transition={{ duration: 0.2 }} className={`flex min-w-0 ${message.isOwn ? 'justify-end' : 'justify-start'}`}>
+    <motion.div layout={!reduceMotion} initial={reduceMotion ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={reduceMotion ? undefined : { opacity: 0, filter: 'blur(8px)', scale: 0.9 }} transition={{ duration: reduceMotion ? 0 : 0.2 }} className={`flex min-w-0 ${message.isOwn ? 'justify-end' : 'justify-start'}`}>
       <div className={`flex min-w-0 max-w-[80%] flex-col ${message.isOwn ? 'items-end' : 'items-start'}`}>
-        {!message.isOwn && (
-          <div className="mb-1 ml-1 flex items-center gap-1.5">
+        {(!message.isOwn || isWhisper) && <div className={`mb-1 flex items-center gap-1.5 ${message.isOwn ? 'mr-1 justify-end' : 'ml-1'}`}>
+            {!message.isOwn && <>
             {message.senderAvatarUrl && <img src={message.senderAvatarUrl} alt="" className="h-4 w-4 rounded-full object-cover" />}
-            <span className="break-all font-mono text-[10px] tracking-widest text-cyber-text-dim">{message.senderDisplayName || message.senderNickname}</span>
-            {isWhisper && <span className="font-mono text-[9px] text-cyber-magenta ml-2 px-1 border border-cyber-magenta/30 rounded">SUSSURRO</span>}
-          </div>
-        )}
+            <span className="break-all font-mono text-[11.5px] text-cyber-green">{message.senderDisplayName || message.senderNickname}</span>
+            </>}
+            {isWhisper && <span className="ml-2 rounded border border-cyber-magenta/30 px-1 font-mono text-[11px] text-cyber-magenta">Sussurro</span>}
+        </div>}
         
         <div className="relative">
-          <AnimatePresence>
-            {showActions && (
-              <motion.div initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 5 }} className={`absolute z-30 flex flex-col gap-1 rounded-lg border border-cyber-green/20 bg-cyber-panel/95 p-1.5 backdrop-blur ${message.isOwn ? 'right-0' : 'left-0'} bottom-full mb-1`}>
-                <button onClick={(e) => { e.stopPropagation(); onReply(message); setShowActions(false); }} className="flex items-center gap-2 px-3 py-1.5 font-mono text-[10px] tracking-widest text-cyber-cyan transition-colors hover:text-cyber-green">
-                  <Reply size={12} /> RESPONDER
-                </button>
-                {!message.isOwn && (
-                  <>
-                    <button onClick={(e) => { e.stopPropagation(); onWhisper(message); setShowActions(false); }} className="flex items-center gap-2 px-3 py-1.5 font-mono text-[10px] tracking-widest text-cyber-magenta transition-colors hover:text-cyber-green">
-                      <Sparkles size={12} /> SUSSURRAR
-                    </button>
-                    <button onClick={(e) => { e.stopPropagation(); onReplyPrivate(message); setShowActions(false); }} className="flex items-center gap-2 px-3 py-1.5 font-mono text-[10px] tracking-widest text-cyber-amber transition-colors hover:text-cyber-green">
-                      <UserRound size={12} /> RESPONDER EM PRIVADO
-                    </button>
-                  </>
-                )}
-                {isOwner && (
-                  <button onClick={(e) => { e.stopPropagation(); onPin(message); setShowActions(false); }} className="flex items-center gap-2 px-3 py-1.5 font-mono text-[10px] tracking-widest text-cyber-amber transition-colors hover:text-cyber-green">
-                    <Pin size={12} /> {message.isPinned ? 'DESAFIXAR' : 'FIXAR'}
-                  </button>
-                )}
-                {message.isOwn && (
-                  <button onClick={(e) => { e.stopPropagation(); handleDelete(e); setShowActions(false); }} className="flex items-center gap-2 px-3 py-1.5 font-mono text-[10px] tracking-widest text-cyber-red transition-colors hover:text-cyber-red">
-                    <Trash2 size={12} /> APAGAR
-                  </button>
-                )}
-              </motion.div>
-            )}
-          </AnimatePresence>
-
           <motion.div
+            ref={bubbleRef}
             onClick={handleClick}
-            onContextMenu={(e) => { if (message.state === 'decoded' && message.isOwn) { e.preventDefault(); setShowActions(true); } }}
-            onTouchStart={handleLongPressStart}
-            onTouchEnd={handleLongPressEnd}
-            className={`clip-hud-sm relative min-w-0 overflow-hidden border px-4 py-3 cursor-pointer ${message.isOwn ? 'border-cyber-green/20 bg-cyber-green/5' : isWhisper ? 'border-cyber-magenta/30 bg-cyber-magenta/5' : isPoll ? 'border-cyber-cyan/40 bg-cyber-cyan/10' : 'border-cyber-cyan/20 bg-cyber-cyan/5'}`}
+            onContextMenu={(e) => { if (message.state === 'decoded') { e.preventDefault(); setShowActions(true); } }}
+            onPointerDown={handleLongPressStart}
+            onPointerMove={handlePointerMove}
+            onPointerUp={cancelLongPress}
+            onPointerCancel={cancelLongPress}
+            onPointerLeave={cancelLongPress}
+            onKeyDown={handleKeyDown}
+            role="group"
+            aria-label={`Mensagem de ${message.senderDisplayName || message.senderNickname}`}
+            aria-haspopup="menu"
+            tabIndex={0}
+            className={`ds-message-anchor relative min-w-0 cursor-pointer overflow-hidden ${message.isOwn ? 'ds-bubble ds-bubble-mine' : 'ds-bubble'}`}
           >
-            {message.isPinned && <Pin size={12} className="absolute top-2 right-2 text-cyber-amber" />}
-            {message.aiGenerated && <div className="mb-2 font-mono text-[9px] tracking-widest text-cyber-magenta">EIVORAK · PEDIDO POR {message.senderNickname}{message.aiContextIncluded ? ' · COM CONTEXTO DA CONVERSA' : ''}</div>}
+            {message.isPinned && <Pin size={12} aria-hidden="true" className="absolute top-2 right-2 text-cyber-amber" />}
+            {message.aiGenerated && <div className="mb-2 font-mono text-[11px] text-cyber-magenta">EiVORAK, pedido por {message.senderNickname}{message.aiContextIncluded ? ' · com contexto da conversa' : ''}</div>}
             {message.state === 'decoded' && message.replyToMessageId && message.replyToSenderNickname && (
-              <button onClick={(e) => { e.stopPropagation(); onScrollToMessage(message.replyToMessageId!); }} className="mb-2 w-full border-l-2 border-cyber-cyan/40 bg-cyber-cyan/5 px-3 py-1.5 text-left transition-colors hover:bg-cyber-cyan/10">
-                <div className="font-mono text-[10px] tracking-widest text-cyber-cyan/60">{message.replyToSenderNickname}</div>
-                <div className="truncate font-mono text-xs text-cyber-text-dim">{message.replyToPlaintext || '[mensagem]'}</div>
+              <button aria-label={`Saltar para a resposta de ${message.replyToSenderNickname}`} onClick={(e) => { e.stopPropagation(); onScrollToMessage(message.replyToMessageId!); }} className="mb-2 min-h-11 w-full border-l-2 border-cyber-cyan/40 bg-cyber-cyan/5 px-3 py-1.5 text-left transition-colors hover:bg-cyber-cyan/10">
+                <div className="font-mono text-[11px] text-cyber-cyan/80">{message.replyToSenderNickname}</div>
+                <div className="truncate font-mono text-[11px] text-cyber-text-dim">{message.replyToPlaintext || '[mensagem]'}</div>
               </button>
             )}
 
             {message.state === 'decoded' && renderDecodedContent()}
+            {(message.state === 'scrambled' || message.state === 'decoding') && (
+              <div className="font-mono text-[11px] text-cyber-text-dim">A decifrar a mensagem…</div>
+            )}
 
             {message.state === 'decoded' && hasBurn && message.destroyAt !== null && (
-              <div className="mt-2 flex items-center gap-1.5">
-                <div className="h-0.5 flex-1 overflow-hidden rounded-full bg-cyber-border"><motion.div className="h-full bg-cyber-green" initial={{ width: '100%' }} animate={{ width: '0%' }} transition={{ duration: burnSeconds, ease: 'linear' }} /></div>
-                <Clock size={10} className="shrink-0 text-cyber-text-faint" />
-                <span className="shrink-0 font-mono text-[10px] text-cyber-text-faint">{destroyCountdown}s</span>
+              <div className="mt-2 flex items-center gap-1.5 text-cyber-amber">
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" className="shrink-0 -rotate-90">
+                  <circle cx="8" cy="8" r="6.5" fill="none" stroke="rgb(var(--cyber-amber) / 0.25)" strokeWidth="2" />
+                  <circle cx="8" cy="8" r="6.5" fill="none" stroke="rgb(var(--cyber-amber))" strokeWidth="2" strokeDasharray={2 * Math.PI * 6.5} strokeDashoffset={2 * Math.PI * 6.5 * (1 - Math.min(1, destroyCountdown / burnSeconds))} strokeLinecap="round" />
+                </svg>
+                <span className="shrink-0 font-mono text-[11.5px] tabular-nums">some em {String(Math.floor(destroyCountdown / 60)).padStart(2, '0')}:{String(destroyCountdown % 60).padStart(2, '0')}</span>
               </div>
             )}
 
@@ -341,31 +424,51 @@ export function ChatMessage({ message, rc, participantId, mediaCredentials, isOw
               </div>
             )}
 
-            {message.isOwn && message.state === 'decoded' && (
-              <div className="mt-1 flex items-center justify-end gap-1">
-                {readByNames.length > 0 ? (<><CheckCheck size={11} className="text-cyber-cyan" /><span className="font-mono text-[9px] text-cyber-cyan/60">LIDA</span></>) : (<><Check size={11} className="text-cyber-text-faint" /><span className="font-mono text-[9px] text-cyber-text-faint">ENVIADA</span></>)}
-              </div>
-            )}
-
-            <div className={`mt-1 font-mono text-[10px] text-cyber-text-faint ${message.isOwn ? 'text-right' : 'text-left'}`}>{new Date(message.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</div>
-
-            <AnimatePresence>{showDeleteChoice && (
-                <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="absolute right-1 top-8 z-30 clip-hud-sm border border-cyber-red/30 bg-cyber-bg/95 p-2 backdrop-blur">
-                  <button onClick={confirmDeleteForMe} className="block w-full px-2 py-1.5 text-left font-mono text-[10px] tracking-widest text-cyber-text-dim hover:text-cyber-text">APAGAR SÓ PARA MIM</button>
-                  <button onClick={confirmDeleteForEveryone} className="block w-full px-2 py-1.5 text-left font-mono text-[10px] tracking-widest text-cyber-red hover:bg-cyber-red/10">APAGAR PARA TODOS</button>
-                  <button onClick={() => setShowDeleteChoice(false)} className="block w-full px-2 py-1.5 text-left font-mono text-[10px] tracking-widest text-cyber-text-faint hover:text-cyber-text">CANCELAR</button>
-                </motion.div>
-            )}</AnimatePresence>
-
-            <AnimatePresence>{showReactions && (
-                <motion.div initial={{ opacity: 0, y: 10, scale: 0.8 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 10, scale: 0.8 }} className="absolute -top-12 left-1/2 z-30 flex -translate-x-1/2 gap-1 rounded-lg border border-cyber-green/30 bg-cyber-panel/95 px-2 py-1.5 backdrop-blur">
-                  {QUICK_EMOJIS.map((emoji) => (<motion.button key={emoji} whileHover={{ scale: 1.3 }} whileTap={{ scale: 0.9 }} onClick={(e) => { e.stopPropagation(); onReact(message.id, emoji); setShowReactions(false); }} className="text-lg">{emoji}</motion.button>))}
-                </motion.div>
-            )}</AnimatePresence>
           </motion.div>
+          <div className={`mt-1 flex items-center gap-1 font-mono text-[11px] text-cyber-text-dim ${message.isOwn ? 'justify-end' : 'justify-start'}`}>
+            {message.isOwn && message.state === 'decoded' && (
+              readByNames.length > 0
+                ? <><CheckCheck size={13} aria-hidden="true" /><span>Lida</span></>
+                : <><Check size={13} aria-hidden="true" /><span>Enviada</span></>
+            )}
+            <time dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString('pt-AO', { hour: '2-digit', minute: '2-digit' })}</time>
+          </div>
         </div>
       </div>
       {showImageViewer && isImage && message.storagePath && (<Suspense fallback={null}><ImageViewer storagePath={message.storagePath} rc={rc} mediaCredentials={mediaCredentials} messageId={message.id} onClose={() => setShowImageViewer(false)} /></Suspense>)}
+      {showDeleteChoice && createPortal(<>
+        <button type="button" aria-label="Fechar diálogo de apagar mensagem" onClick={() => setShowDeleteChoice(false)} className="ds-menu-backdrop fixed inset-0 z-[10000]" />
+        <div ref={deleteChoiceRef} role="dialog" aria-modal="true" aria-label="Apagar mensagem" className="ds-menu ds-glass fixed left-1/2 top-1/2 z-[10001] w-[280px] max-w-[calc(100vw-24px)] -translate-x-1/2 -translate-y-1/2">
+          <button ref={firstDeleteChoiceRef} aria-label="Apagar só para mim" onClick={confirmDeleteForMe} className="ds-menu-item">Apagar só para mim</button>
+          <button aria-label="Apagar para todos" onClick={confirmDeleteForEveryone} className="ds-menu-item text-cyber-red">Apagar para todos</button>
+          <button aria-label="Cancelar eliminação" onClick={() => setShowDeleteChoice(false)} className="ds-menu-item text-cyber-text-dim">Cancelar</button>
+        </div>
+      </>, document.body)}
+      {showActions && createPortal(
+        <>
+          <button type="button" aria-label="Fechar menu da mensagem" onClick={() => setShowActions(false)} className="ds-menu-backdrop fixed inset-0 z-[10000] cursor-default" />
+          <div
+            ref={menuRef}
+            role="menu"
+            aria-label="Ações da mensagem"
+            onKeyDown={handleMenuKeyDown}
+            className="ds-menu fixed z-[10001]"
+            style={{ top: menuPosition.top, left: menuPosition.left }}
+          >
+            <div className="flex gap-1 border-b border-cyber-border p-1" aria-label="Reações">
+              {QUICK_EMOJIS.map((emoji) => (
+                <button key={emoji} type="button" role="menuitem" aria-label={`Reagir com ${emoji}`} className="ds-menu-reaction" onClick={() => { onReact(message.id, emoji); setShowActions(false); }}>{emoji}</button>
+              ))}
+            </div>
+            <button ref={firstMenuItemRef} type="button" role="menuitem" aria-label="Responder" className="ds-menu-item" onClick={() => { onReply(message); setShowActions(false); }}><Reply size={19} aria-hidden="true" /> Responder</button>
+            {!message.isOwn && <button type="button" role="menuitem" aria-label="Sussurrar" className="ds-menu-item" onClick={() => { onWhisper(message); setShowActions(false); }}><Sparkles size={19} aria-hidden="true" /> Sussurrar</button>}
+            {!message.isOwn && <button type="button" role="menuitem" aria-label="Responder em privado" className="ds-menu-item" onClick={() => { onReplyPrivate(message); setShowActions(false); }}><UserRound size={19} aria-hidden="true" /> Responder em privado</button>}
+            {isOwner && <button type="button" role="menuitem" aria-label={message.isPinned ? 'Desafixar' : 'Fixar na sala'} className="ds-menu-item" onClick={() => { onPin(message); setShowActions(false); }}><Pin size={19} aria-hidden="true" /> {message.isPinned ? 'Desafixar' : 'Fixar na sala'}</button>}
+            {message.isOwn && <button type="button" role="menuitem" aria-label="Apagar" className="ds-menu-item text-cyber-red" onClick={() => { setShowActions(false); setShowDeleteChoice(true); }}><Trash2 size={19} aria-hidden="true" /> Apagar</button>}
+          </div>
+        </>,
+        document.body,
+      )}
     </motion.div>
   );
 }
