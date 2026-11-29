@@ -16,12 +16,17 @@ export function AttachmentSheet({ open, onClose, onImage, onPoll, onCapsule, tri
   const reduceMotion = useReducedMotion();
   const sheetRef = useRef<HTMLDivElement>(null);
   const firstActionRef = useRef<HTMLButtonElement>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
     if (!open) {
-      triggerRef.current?.focus();
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        triggerRef.current?.focus();
+      }
       return;
     }
+    wasOpenRef.current = true;
     firstActionRef.current?.focus();
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -45,17 +50,16 @@ export function AttachmentSheet({ open, onClose, onImage, onPoll, onCapsule, tri
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [open, onClose, triggerRef]);
 
-  if (!open) return null;
   return createPortal(
-    <>
-      <button type="button" aria-label="Fechar anexos" onClick={onClose} className="ds-menu-backdrop fixed inset-0 z-[1000]" />
-      <AnimatePresence>
+    <AnimatePresence>
+      {open && <>
+        <button type="button" aria-label="Fechar anexos" onClick={onClose} className="ds-menu-backdrop fixed inset-0 z-[1000]" />
         <motion.div ref={sheetRef} role="dialog" aria-modal="true" aria-label="Anexar" initial={reduceMotion ? false : { y: '100%' }} animate={{ y: 0 }} exit={reduceMotion ? undefined : { y: '100%' }} transition={{ duration: reduceMotion ? 0 : 0.2 }} className="ds-menu ds-glass fixed bottom-0 left-1/2 z-[1001] flex w-full max-w-[480px] -translate-x-1/2 flex-col gap-1 rounded-t-xl p-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
           <button ref={firstActionRef} type="button" className="ds-menu-item" onClick={() => { onImage(); onClose(); }}><ImageIcon size={22} aria-hidden="true" /> Imagem</button>
           <button type="button" className="ds-menu-item" onClick={() => { onPoll(); onClose(); }}><BarChart2 size={22} aria-hidden="true" /> Enquete</button>
           <button type="button" className="ds-menu-item" onClick={() => { onCapsule(); onClose(); }}><Clock size={22} aria-hidden="true" /> Cápsula do tempo</button>
         </motion.div>
-      </AnimatePresence>
-    </>, document.body,
+      </>}
+    </AnimatePresence>, document.body,
   );
 }
