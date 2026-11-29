@@ -12,9 +12,10 @@ interface ChatHeaderProps {
   onParticipants: () => void;
   onCall: () => void;
   onMenu: () => void;
+  optionsButtonRef: React.RefObject<HTMLButtonElement>;
 }
 
-export function ChatHeader({ roomName, roomCode, roomAvatarUrl, cryptoVersion, connectionStatus, onlineCount, onBack, onParticipants, onCall, onMenu }: ChatHeaderProps) {
+export function ChatHeader({ roomName, roomCode, roomAvatarUrl, cryptoVersion, connectionStatus, onlineCount, onBack, onParticipants, onCall, onMenu, optionsButtonRef }: ChatHeaderProps) {
   const reduceMotion = useReducedMotion();
   const title = roomName || roomCode;
   const cryptoTitle = cryptoVersion === 2
@@ -44,7 +45,7 @@ export function ChatHeader({ roomName, roomCode, roomAvatarUrl, cryptoVersion, c
         </div>
       </button>
       <button type="button" onClick={onCall} aria-label="Chamada de voz" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-cyber-green hover:bg-cyber-green/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green"><Phone size={20} aria-hidden="true" /></button>
-      <button type="button" onClick={onMenu} aria-label="Mais opções" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-cyber-text-dim hover:bg-cyber-green/10 hover:text-cyber-green focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green"><MoreVertical size={20} aria-hidden="true" /></button>
+      <button ref={optionsButtonRef} type="button" onClick={onMenu} aria-label="Mais opções" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-cyber-text-dim hover:bg-cyber-green/10 hover:text-cyber-green focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green"><MoreVertical size={20} aria-hidden="true" /></button>
     </header>
   );
 }
