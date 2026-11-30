@@ -71,6 +71,8 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
   const burnCurrentRef = useRef<HTMLButtonElement>(null);
   const pollQuestionRef = useRef<HTMLInputElement>(null);
   const pinSetupRef = useRef<HTMLInputElement>(null);
+  const roomNameInputRef = useRef<HTMLInputElement>(null);
+  const leaveCancelButtonRef = useRef<HTMLButtonElement>(null);
   const [messages, setMessages] = useState<DecodedMessage[]>([]);
   const [input, setInput] = useState('');
   const [isSendingText, setIsSendingText] = useState(false);
@@ -148,6 +150,10 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
   const [editIsPublic, setEditIsPublic] = useState(false);
   const [editShowProfile, setEditShowProfile] = useState(false);
   const [channelSettingsSaving, setChannelSettingsSaving] = useState(false);
+  const [leaveStep, setLeaveStep] = useState<'idle' | 'confirm'>('idle');
+  useEffect(() => {
+    if (showChannelSettings && leaveStep === 'confirm') leaveCancelButtonRef.current?.focus();
+  }, [showChannelSettings, leaveStep]);
   const [showParticipantPanel, setShowParticipantPanel] = useState(false);
   const [burnConfig, setBurnConfig] = useState<BurnConfig>({ mode: 'off', seconds: 0 });
   const [customBurnValue, setCustomBurnValue] = useState('');
@@ -1092,26 +1098,73 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
       
       <AnimatePresence>{showCapsuleComposer && <CapsuleComposer onCancel={() => setShowCapsuleComposer(false)} onSend={handleSendCapsule} />}</AnimatePresence>
       
-      <AnimatePresence>{showAvatarUploader && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onClick={() => setShowAvatarUploader(false)}>
-          <motion.div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm">
-            <ImageUploader onSend={handleUploadAvatar} onCancel={() => setShowAvatarUploader(false)} />
-          </motion.div>
-        </motion.div>
-      )}</AnimatePresence>
+      <ModalShell
+        open={showChannelSettings}
+        onClose={() => { setShowChannelSettings(false); setLeaveStep('idle'); }}
+        title="Configurações da sala"
+        icon={<Settings size={20} aria-hidden="true" />}
+        size="md"
+        initialFocusRef={roomNameInputRef}
+        footer={leaveStep === 'idle' ? <button type="button" onClick={saveChannelSettings} disabled={channelSettingsSaving} className="ds-btn-primary w-full disabled:opacity-50">{channelSettingsSaving ? 'A guardar…' : 'Guardar'}</button> : undefined}
+      >
+        {leaveStep === 'confirm' ? (
+          <div className="space-y-5">
+            <p className="font-sans text-[15px] leading-relaxed text-cyber-text-dim">Tens a certeza? Vais sair da sala e apagar todas as tuas mensagens. Esta ação não pode ser desfeita.</p>
+            <div className="flex gap-3">
+              <button ref={leaveCancelButtonRef} type="button" onClick={() => setLeaveStep('idle')} className="ds-btn-secondary min-h-11 flex-1">Cancelar</button>
+              <button type="button" onClick={handleSairDefinitivamente} className="ds-btn-danger min-h-11 flex-1">Sair e apagar</button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            <section className="space-y-2">
+              <h3 className="font-sans text-[13px] text-cyber-text-dim">Avatar</h3>
+              <div className="flex flex-col items-center gap-2">
+                <button type="button" aria-label="Mudar avatar da sala" onClick={() => setShowAvatarUploader(true)} className="group relative flex h-20 w-20 items-center justify-center overflow-hidden rounded-full border border-cyber-border bg-cyber-panel">
+                  {roomAvatarUrl ? <img src={roomAvatarUrl} alt="" className="h-full w-full object-cover" /> : <Hash size={24} className="text-cyber-text-dim" aria-hidden="true" />}
+                  <span className="absolute inset-0 flex items-center justify-center bg-black/60 opacity-0 transition-opacity group-hover:opacity-100"><Camera size={20} className="text-white" aria-hidden="true" /></span>
+                </button>
+                <p className="font-sans text-[13px] text-cyber-text-dim">Toca para mudar o avatar</p>
+              </div>
+            </section>
+            <section className="space-y-2">
+              <h3 className="font-sans text-[13px] text-cyber-text-dim">Nome da sala</h3>
+              <input ref={roomNameInputRef} type="text" value={editRoomName} onChange={(e) => setEditRoomName(e.target.value)} maxLength={60} placeholder="Sem nome (usa o código)" className="ds-field w-full font-sans text-base" />
+            </section>
+            <section className="space-y-2">
+              <h3 className="font-sans text-[13px] text-cyber-text-dim">Código de acesso</h3>
+              <div className="flex min-h-11 items-center justify-between gap-2 rounded border border-cyber-border px-3 py-1"><span className="break-all font-mono text-base text-cyber-text">{roomCode}</span><CopyButton text={roomCode} label="Copiar" className="flex min-h-11 min-w-11 items-center justify-center rounded px-2" /></div>
+            </section>
+            {userId ? <>
+              <section className="space-y-2">
+                <h3 className="font-sans text-[13px] text-cyber-text-dim">Visibilidade</h3>
+                <div role="radiogroup" aria-label="Visibilidade" className="grid grid-cols-2 gap-2">
+                  <button type="button" role="radio" aria-checked={!editIsPublic} onClick={() => setEditIsPublic(false)} className={`min-h-11 rounded border px-3 font-sans text-sm ${!editIsPublic ? 'border-cyber-green/40 bg-cyber-green/10 text-cyber-green' : 'border-cyber-border text-cyber-text-dim'}`}>Privada</button>
+                  <button type="button" role="radio" aria-checked={editIsPublic} onClick={() => setEditIsPublic(true)} className={`min-h-11 rounded border px-3 font-sans text-sm ${editIsPublic ? 'border-cyber-cyan/40 bg-cyber-cyan/10 text-cyber-cyan' : 'border-cyber-border text-cyber-text-dim'}`}>Pública</button>
+                </div>
+              </section>
+              <section className="space-y-2">
+                <h3 className="font-sans text-[13px] text-cyber-text-dim">A tua identidade nesta sala</h3>
+                <div role="radiogroup" aria-label="A tua identidade nesta sala" className="grid grid-cols-2 gap-2">
+                  <button type="button" role="radio" aria-checked={!editShowProfile} onClick={() => setEditShowProfile(false)} className={`min-h-11 rounded border px-3 font-sans text-sm ${!editShowProfile ? 'border-cyber-green/40 bg-cyber-green/10 text-cyber-green' : 'border-cyber-border text-cyber-text-dim'}`}>Anónimo</button>
+                  <button type="button" role="radio" aria-checked={editShowProfile} onClick={() => setEditShowProfile(true)} className={`min-h-11 rounded border px-3 font-sans text-sm ${editShowProfile ? 'border-cyber-magenta/40 bg-cyber-magenta/10 text-cyber-magenta' : 'border-cyber-border text-cyber-text-dim'}`}>O meu perfil</button>
+                </div>
+                <p className="font-sans text-[13px] leading-relaxed text-cyber-text-dim">{editShowProfile ? 'As pessoas nesta sala vão ver o teu nome e a tua foto de perfil, em vez do código anónimo.' : 'Continuas anónimo nesta sala, mesmo com sessão iniciada.'}</p>
+              </section>
+            </> : <p className="font-sans text-[13px] leading-relaxed text-cyber-text-dim">Inicia sessão com uma conta para controlares a visibilidade pública ou privada.</p>}
+            <section className="space-y-2 border-t border-cyber-border pt-4">
+              <h3 className="font-sans text-[13px] text-cyber-text-dim">Sair da sala</h3>
+              <p className="font-sans text-[13px] leading-relaxed text-cyber-text-dim">Sais da sala e apagas todas as tuas mensagens. Esta ação não pode ser desfeita.</p>
+              <button type="button" onClick={() => setLeaveStep('confirm')} className="ds-btn-danger w-full">Sair e apagar mensagens</button>
+            </section>
+          </div>
+        )}
+      </ModalShell>
 
-      <AnimatePresence>{showChannelSettings && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onClick={() => setShowChannelSettings(false)}><motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }} onClick={(e) => e.stopPropagation()} className="glass clip-hud w-full max-w-sm border-cyber-green/20 p-5 max-h-[85vh] overflow-y-auto"><div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2"><Settings size={16} className="text-cyber-green" /><span className="font-mono text-sm tracking-widest text-cyber-green">CONFIGURAÇÕES DO CANAL</span></div><button onClick={() => setShowChannelSettings(false)} className="text-cyber-text-dim hover:text-cyber-red"><X size={16} /></button></div>
-      
-      <div className="mb-4 flex flex-col items-center gap-2">
-        <button onClick={() => setShowAvatarUploader(true)} className="relative h-20 w-20 overflow-hidden rounded-full border border-cyber-border bg-cyber-panel flex items-center justify-center group">
-          {roomAvatarUrl ? <img src={roomAvatarUrl} className="h-full w-full object-cover" /> : <Hash size={24} className="text-cyber-text-dim" />}
-          <div className="absolute inset-0 flex items-center justify-center bg-black/60 opacity-0 transition-opacity group-hover:opacity-100"><Camera size={20} className="text-white" /></div>
-        </button>
-        <p className="font-mono text-[9px] text-cyber-text-faint">TOCA PARA MUDAR O AVATAR</p>
-      </div>
+      <ModalShell open={showAvatarUploader} onClose={() => setShowAvatarUploader(false)} title="Avatar da sala" icon={<Camera size={20} aria-hidden="true" />} size="sm">
+        <ImageUploader onSend={handleUploadAvatar} onCancel={() => setShowAvatarUploader(false)} />
+      </ModalShell>
 
-      <p className="mb-1 font-mono text-[10px] tracking-widest text-cyber-text-dim">NOME DO CANAL</p><input type="text" value={editRoomName} onChange={(e) => setEditRoomName(e.target.value)} maxLength={60} placeholder="Sem nome (usa o código)" className="mb-4 w-full border border-cyber-border bg-transparent px-3 py-2 font-mono text-sm text-cyber-green placeholder:text-cyber-text-faint focus:border-cyber-green/50 focus:outline-none" /><p className="mb-1 font-mono text-[10px] tracking-widest text-cyber-text-dim">CÓDIGO DE ACESSO</p><div className="mb-4 flex items-center justify-between border border-cyber-border px-3 py-2"><span className="font-mono text-sm text-cyber-text">{roomCode}</span><CopyButton text={roomCode} label="COPIAR" /></div>{userId ? (<><p className="mb-2 font-mono text-[10px] tracking-widest text-cyber-text-dim">VISIBILIDADE</p><div className="mb-4 grid grid-cols-2 gap-2"><button onClick={() => setEditIsPublic(false)} className={`clip-hud-sm px-3 py-2 font-mono text-[10px] tracking-widest transition-colors ${!editIsPublic ? 'border border-cyber-green/40 bg-cyber-green/10 text-cyber-green' : 'border border-cyber-border text-cyber-text-dim hover:text-cyber-text'}`}>PRIVADO</button><button onClick={() => setEditIsPublic(true)} className={`clip-hud-sm px-3 py-2 font-mono text-[10px] tracking-widest transition-colors ${editIsPublic ? 'border border-cyber-cyan/40 bg-cyber-cyan/10 text-cyber-cyan' : 'border border-cyber-border text-cyber-text-dim hover:text-cyber-text'}`}>PÚBLICO</button></div><p className="mb-2 font-mono text-[10px] tracking-widest text-cyber-text-dim">SUA IDENTIDADE NESTA SALA</p><div className="mb-4 grid grid-cols-2 gap-2"><button onClick={() => setEditShowProfile(false)} className={`clip-hud-sm px-3 py-2 font-mono text-[10px] tracking-widest transition-colors ${!editShowProfile ? 'border border-cyber-green/40 bg-cyber-green/10 text-cyber-green' : 'border border-cyber-border text-cyber-text-dim hover:text-cyber-text'}`}>ANÔNIMO</button><button onClick={() => setEditShowProfile(true)} className={`clip-hud-sm px-3 py-2 font-mono text-[10px] tracking-widest transition-colors ${editShowProfile ? 'border border-cyber-magenta/40 bg-cyber-magenta/10 text-cyber-magenta' : 'border border-cyber-border text-cyber-text-dim hover:text-cyber-text'}`}>MEU PERFIL</button></div><p className="mb-4 font-mono text-[9px] leading-relaxed text-cyber-text-faint">{editShowProfile ? 'AS PESSOAS NESTA SALA VÃO VER SEU NOME E FOTO DE PERFIL, EM VEZ DO CÓDIGO ANÔNIMO' : 'VOCÊ CONTINUA ANÔNIMO NESTA SALA, MESMO LOGADO'}</p></>) : <p className="mb-4 font-mono text-[9px] leading-relaxed text-cyber-text-faint">ENTRE COM UMA CONTA PARA CONTROLAR VISIBILIDADE PÚBLICA/PRIVADA</p>}<div className="mt-6 border-t border-cyber-border pt-4"><p className="mb-2 font-mono text-[10px] tracking-widest text-cyber-text-dim">SAIR DA SALA</p><button onClick={() => { if (window.confirm('Tens a certeza? Vais sair da sala e apagar todas as tuas mensagens. Esta ação não pode ser desfeita.')) { handleSairDefinitivamente(); } }} className="clip-hud-sm w-full border border-cyber-red/30 bg-cyber-red/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-red transition-colors hover:bg-cyber-red/20">SAIR E APAGAR MENSAGENS</button></div><button onClick={saveChannelSettings} disabled={channelSettingsSaving} className="clip-hud-sm mt-4 w-full border border-cyber-green/30 bg-cyber-green/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-green transition-colors hover:bg-cyber-green/20 disabled:opacity-50">{channelSettingsSaving ? 'SALVANDO...' : 'SALVAR'}</button></motion.div></motion.div>)}</AnimatePresence>
-      
       <AnimatePresence>{showParticipantPanel && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={() => setShowParticipantPanel(false)}><motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} onClick={(e) => e.stopPropagation()} className="glass clip-hud mx-6 max-w-sm border-cyber-cyan/20 p-6"><div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2"><Users size={16} className="text-cyber-cyan" /><span className="font-mono text-sm tracking-widest text-cyber-cyan">PARTICIPANTES · {totalParticipants}</span></div><button onClick={() => setShowParticipantPanel(false)} className="text-cyber-text-dim hover:text-cyber-red"><X size={16} /></button></div><div className="max-h-64 space-y-2 overflow-y-auto"><div className="flex items-center gap-2 rounded border border-cyber-green/20 bg-cyber-green/5 px-3 py-2"><StatusDot online={true} size={6} /><span className="font-mono text-xs text-cyber-green">{nickname}</span><span className="font-mono text-[9px] text-cyber-text-faint">(VOCÊ)</span>{getDeviceIcon({ id: participantId, room_id: roomId, nickname, joined_at: '', last_seen: '', device_id: deviceIdRef.current })}</div>{allParticipants.filter((p) => p.id !== participantId).map((p) => { const isOnline = onlinePeerIds.has(p.id); const isSameDevice = p.device_id === deviceIdRef.current; return (<div key={p.id} className="flex items-center gap-2 rounded border border-cyber-border px-3 py-2"><StatusDot online={isOnline} size={6} /><span className="truncate font-mono text-xs text-cyber-text">{p.nickname}</span>{isSameDevice && <span className="font-mono text-[9px] text-cyber-cyan/40">OUTRO DISPOSITIVO SEU</span>}{getDeviceIcon(p)}</div>); })}{allParticipants.length <= 1 && <div className="py-4 text-center font-mono text-[10px] tracking-widest text-cyber-text-faint">AGUARDANDO PARTICIPANTES...</div>}</div></motion.div></motion.div>)}</AnimatePresence>
 
       <ModalShell open={showPinSetup} onClose={() => { setShowPinSetup(false); setNewPin(''); }} title="Definir PIN" tone="default" icon={<Lock size={20} aria-hidden="true" />} dismissible={false} initialFocusRef={pinSetupRef} footer={<div className="flex gap-2"><button type="button" onClick={() => { setShowPinSetup(false); setNewPin(''); }} className="ds-btn-secondary flex-1">Cancelar</button><button type="button" onClick={async () => { if (newPin.length === 4) { await setPin(newPin); setShowPinSetup(false); setNewPin(''); setIsLocked(true); localStorage.setItem(`cipherline_locked_${roomId}`, 'true'); } }} disabled={newPin.length !== 4} className="ds-btn-primary flex-1 disabled:opacity-30">Guardar</button></div>}>
