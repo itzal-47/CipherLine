@@ -71,6 +71,8 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
   const burnCurrentRef = useRef<HTMLButtonElement>(null);
   const pollQuestionRef = useRef<HTMLInputElement>(null);
   const pinSetupRef = useRef<HTMLInputElement>(null);
+  const participantFirstRef = useRef<HTMLDivElement>(null);
+  const bgStepFirstRef = useRef<HTMLButtonElement>(null);
   const roomNameInputRef = useRef<HTMLInputElement>(null);
   const leaveCancelButtonRef = useRef<HTMLButtonElement>(null);
   const [messages, setMessages] = useState<DecodedMessage[]>([]);
@@ -137,6 +139,7 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
   const [pasteContent, setPasteContent] = useState('');
   const [pasteSaving, setPasteSaving] = useState(false);
   const pasteTextareaFocusedRef = useRef(false);
+  const pasteTextareaRef = useRef<HTMLTextAreaElement>(null);
   const pasteSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pasteRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pasteEditVersionRef = useRef(0);
@@ -155,6 +158,17 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
     if (showChannelSettings && leaveStep === 'confirm') leaveCancelButtonRef.current?.focus();
   }, [showChannelSettings, leaveStep]);
   const [showParticipantPanel, setShowParticipantPanel] = useState(false);
+  useEffect(() => {
+    if (!showBgSettings) return;
+    if (bgStepFirstRef.current) {
+      bgStepFirstRef.current.focus();
+      return;
+    }
+    if (bgStep === 'upload') {
+      const dialogs = document.querySelectorAll<HTMLElement>('[role="dialog"]');
+      dialogs[dialogs.length - 1]?.querySelector<HTMLElement>('.ds-modal-body button:not([disabled])')?.focus();
+    }
+  }, [showBgSettings, bgStep, pendingBgBlob, pendingBgMode]);
   const [burnConfig, setBurnConfig] = useState<BurnConfig>({ mode: 'off', seconds: 0 });
   const [customBurnValue, setCustomBurnValue] = useState('');
   const [customBurnUnit, setCustomBurnUnit] = useState<'seconds' | 'minutes' | 'hours'>('minutes');
@@ -1092,10 +1106,63 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
         </div>
       </ModalShell>
 
-      <AnimatePresence>{showBgSettings && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={() => { setShowBgSettings(false); setBgStep('menu'); setPendingBgBlob(null); }}><motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} onClick={(e) => e.stopPropagation()} className="glass clip-hud mx-6 w-full max-w-sm border-cyber-cyan/20 p-6"><div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2"><ImageIcon size={16} className="text-cyber-cyan" /><span className="font-mono text-sm tracking-widest text-cyber-cyan">FUNDO DA CONVERSA</span></div><button onClick={() => { setShowBgSettings(false); setBgStep('menu'); setPendingBgBlob(null); }} className="text-cyber-text-dim transition-colors hover:text-cyber-red"><X size={16} /></button></div>{bgStep === 'menu' && (<div className="space-y-2"><button onClick={() => setBgStep('upload')} className="clip-hud-sm flex w-full items-center justify-center gap-2 border border-cyber-cyan/30 bg-cyber-cyan/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-cyan transition-colors hover:bg-cyber-cyan/20"><ImageIcon size={14} />{bgUrl ? 'TROCAR IMAGEM' : 'DEFINIR IMAGEM'}</button>{bgUrl && (<><button onClick={() => clearBackground('room')} disabled={bgSaving} className="clip-hud-sm flex w-full items-center justify-center gap-2 border border-cyber-border px-4 py-3 font-mono text-xs tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-red disabled:opacity-40">REMOVER DESTA SALA</button>{userId && <button onClick={() => clearBackground('global')} disabled={bgSaving} className="clip-hud-sm flex w-full items-center justify-center gap-2 border border-cyber-border px-4 py-3 font-mono text-xs tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-red disabled:opacity-40">REMOVER PADRÃO GLOBAL</button>}</>)}{!userId && <p className="pt-2 text-center font-mono text-[10px] tracking-widest text-cyber-text-faint">SEM CONTA: FUNDO VALE SÓ PARA ESTA SESSÃO</p>}</div>)}{bgStep === 'upload' && <ImageUploader onSend={(blob) => { setPendingBgBlob(blob); setBgStep('mode'); }} onCancel={() => setBgStep('menu')} />}{bgStep === 'mode' && pendingBgBlob && (<div className="space-y-3"><p className="font-mono text-[10px] tracking-widest text-cyber-text-dim">ESCOLHA O ESTILO</p>{([{ mode: 'default' as BackgroundMode, label: 'PADRÃO', desc: 'Imagem original, sem nenhum efeito' }, { mode: 'parallax' as BackgroundMode, label: 'PARALLAX REATIVO', desc: 'Move com giroscópio/mouse' }, { mode: 'reactive' as BackgroundMode, label: 'FUNDO VIVO', desc: 'Pulsa a cada mensagem' }]).map((opt) => (<button key={opt.mode} onClick={() => setPendingBgMode(opt.mode)} className={`clip-hud-sm flex w-full flex-col items-start gap-0.5 px-4 py-3 text-left font-mono transition-colors ${pendingBgMode === opt.mode ? 'border border-cyber-cyan/40 bg-cyber-cyan/10 text-cyber-cyan' : 'border border-cyber-border text-cyber-text-dim hover:text-cyber-text'}`}><span className="text-xs tracking-widest">{opt.label}</span><span className="text-[10px] text-cyber-text-faint">{opt.desc}</span></button>))}<button onClick={() => setBgStep('scope')} className="clip-hud-sm mt-2 w-full border border-cyber-cyan/30 bg-cyber-cyan/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-cyan transition-colors hover:bg-cyber-cyan/20">CONTINUAR</button></div>)}{bgStep === 'scope' && pendingBgBlob && (<div className="space-y-2"><p className="font-mono text-[10px] tracking-widest text-cyber-text-dim">APLICAR ONDE?</p><button onClick={() => saveBackground(pendingBgBlob, pendingBgMode, 'room')} disabled={bgSaving} className="clip-hud-sm flex w-full items-center justify-center gap-2 border border-cyber-cyan/30 bg-cyber-cyan/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-cyan transition-colors hover:bg-cyber-cyan/20 disabled:opacity-40">SÓ NESTA SALA</button>{userId && <button onClick={() => saveBackground(pendingBgBlob, pendingBgMode, 'global')} disabled={bgSaving} className="clip-hud-sm flex w-full items-center justify-center gap-2 border border-cyber-green/30 bg-cyber-green/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-green transition-colors hover:bg-cyber-green/20 disabled:opacity-40">TODAS AS SALAS (PADRÃO)</button>}{bgSaving && <p className="text-center font-mono text-[10px] text-cyber-text-faint">SALVANDO...</p>}</div>)}</motion.div></motion.div>)}</AnimatePresence>
-      
-      <AnimatePresence>{showPaste && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onClick={() => setShowPaste(false)}><motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }} onClick={(e) => e.stopPropagation()} className="glass clip-hud flex h-[80vh] w-full max-w-lg flex-col border-cyber-magenta/20 p-4"><div className="mb-3 flex items-center justify-between"><div className="flex items-center gap-2"><FileText size={16} className="text-cyber-magenta" /><span className="font-mono text-sm tracking-widest text-cyber-magenta">CIPHERPASTE</span>{pasteSaving && <span className="font-mono text-[9px] text-cyber-text-faint">SALVANDO...</span>}</div><button onClick={() => setShowPaste(false)} className="text-cyber-text-dim hover:text-cyber-red"><X size={16} /></button></div><p className="mb-2 font-mono text-[9px] leading-relaxed text-cyber-text-faint">BLOCO DE NOTAS CIFRADO DA SALA — TODOS AQUI VEEM E EDITAM. SOME QUANDO A SALA FOR APAGADA.</p><textarea value={pasteContent} onChange={(e) => handlePasteChange(e.target.value)} onFocus={() => { pasteTextareaFocusedRef.current = true; }} onBlur={() => { pasteTextareaFocusedRef.current = false; }} placeholder="Cole código, texto, notas..." className="flex-1 resize-none border border-cyber-border bg-transparent px-3 py-2 font-mono text-xs text-cyber-text placeholder:text-cyber-text-faint focus:border-cyber-magenta/50 focus:outline-none" /></motion.div></motion.div>)}</AnimatePresence>
-      
+      <ModalShell
+        open={showBgSettings}
+        onClose={() => { setShowBgSettings(false); setBgStep('menu'); setPendingBgBlob(null); }}
+        title="Fundo da conversa"
+        icon={<ImageIcon size={20} aria-hidden="true" />}
+        size="sm"
+        initialFocusRef={bgStepFirstRef}
+        footer={bgStep === 'upload' ? <button type="button" onClick={() => setBgStep('menu')} className="ds-btn-ghost w-full">Voltar</button> : bgStep === 'mode' ? <div className="flex gap-3"><button type="button" onClick={() => setBgStep('upload')} className="ds-btn-ghost flex-1">Voltar</button><button type="button" onClick={() => setBgStep('scope')} className="ds-btn-primary flex-1">Continuar</button></div> : bgStep === 'scope' ? <button type="button" onClick={() => setBgStep('mode')} className="ds-btn-ghost w-full">Voltar</button> : undefined}
+      >
+        {bgStep === 'menu' && <div className="space-y-2">
+          <button ref={bgStepFirstRef} type="button" onClick={() => setBgStep('upload')} className="ds-menu-item min-h-11 w-full gap-3 font-sans text-[15px]"><ImageIcon size={18} aria-hidden="true" />{bgUrl ? 'Trocar imagem' : 'Definir imagem'}</button>
+          {bgUrl && <>
+            <button type="button" onClick={() => clearBackground('room')} disabled={bgSaving} className="ds-menu-item min-h-11 w-full gap-3 font-sans text-[15px] disabled:opacity-40"><X size={18} aria-hidden="true" /><span>Remover desta sala</span></button>
+            {userId && <button type="button" onClick={() => clearBackground('global')} disabled={bgSaving} className="ds-btn-danger min-h-11 w-full gap-3 disabled:opacity-40"><X size={18} aria-hidden="true" /><span className="font-sans text-[15px]">Remover padrão global</span></button>}
+          </>}
+          {!userId && <p className="pt-2 font-sans text-[13px] leading-relaxed text-cyber-text-dim">Sem conta: o fundo vale só para esta sessão.</p>}
+        </div>}
+        {bgStep === 'upload' && <ImageUploader onSend={(blob) => { setPendingBgBlob(blob); setBgStep('mode'); }} onCancel={() => setBgStep('menu')} />}
+        {bgStep === 'mode' && pendingBgBlob && <div className="space-y-3">
+          <p className="font-sans text-sm text-cyber-text-dim">Escolhe o estilo</p>
+          <div role="radiogroup" aria-label="Estilo do fundo" className="space-y-2">
+            {([
+              { mode: 'default' as BackgroundMode, label: 'Padrão', description: 'Imagem original, sem efeito' },
+              { mode: 'parallax' as BackgroundMode, label: 'Parallax reativo', description: 'Move com o giroscópio ou com o rato' },
+              { mode: 'reactive' as BackgroundMode, label: 'Fundo vivo', description: 'Pulsa a cada mensagem' },
+            ]).map((option) => <button key={option.mode} ref={option.mode === 'default' ? bgStepFirstRef : undefined} type="button" role="radio" aria-checked={pendingBgMode === option.mode} onClick={() => setPendingBgMode(option.mode)} className={`flex min-h-11 w-full flex-col items-start justify-center rounded border px-3 py-2 text-left ${pendingBgMode === option.mode ? 'border-cyber-cyan/40 bg-cyber-cyan/10' : 'border-cyber-border'}`}>
+              <span className="font-sans text-[15px] text-cyber-text">{option.label}</span>
+              <span className="font-sans text-[13px] text-cyber-text-dim">{option.description}</span>
+            </button>)}
+          </div>
+        </div>}
+        {bgStep === 'scope' && pendingBgBlob && <div className="space-y-2">
+          <p className="font-sans text-sm text-cyber-text-dim">Aplicar onde?</p>
+          <button ref={bgStepFirstRef} type="button" onClick={() => saveBackground(pendingBgBlob, pendingBgMode, 'room')} disabled={bgSaving} className="ds-btn-secondary min-h-11 w-full disabled:opacity-40">Só nesta sala</button>
+          {userId && <button type="button" onClick={() => saveBackground(pendingBgBlob, pendingBgMode, 'global')} disabled={bgSaving} className="ds-btn-secondary min-h-11 w-full disabled:opacity-40">Todas as salas (padrão)</button>}
+          {bgSaving && <p className="text-center font-sans text-[13px] text-cyber-text-dim">A guardar…</p>}
+        </div>}
+      </ModalShell>
+      <ModalShell
+        open={showPaste}
+        onClose={() => setShowPaste(false)}
+        title="CipherPaste"
+        icon={<span className="flex items-center gap-2"><FileText size={20} aria-hidden="true" />{pasteSaving && <span aria-live="polite" className="font-sans text-[13px] text-cyber-text-dim">A guardar…</span>}</span>}
+        size="md"
+        initialFocusRef={pasteTextareaRef}
+      >
+        <p className="mb-3 font-sans text-[13px] leading-relaxed text-cyber-text-dim">Bloco de notas cifrado da sala. Todos aqui veem e editam. Desaparece quando a sala for apagada.</p>
+        <textarea
+          ref={pasteTextareaRef}
+          value={pasteContent}
+          onChange={(e) => handlePasteChange(e.target.value)}
+          onFocus={() => { pasteTextareaFocusedRef.current = true; }}
+          onBlur={() => { pasteTextareaFocusedRef.current = false; }}
+          placeholder="Cola código, texto, notas…"
+          className="ds-field h-[min(55dvh,420px)] w-full resize-none px-3 py-2 font-sans text-[15px] leading-relaxed text-cyber-text placeholder:text-cyber-text-faint focus:border-cyber-magenta/50 focus:outline-none"
+        />
+      </ModalShell>
       <AnimatePresence>{showCapsuleComposer && <CapsuleComposer onCancel={() => setShowCapsuleComposer(false)} onSend={handleSendCapsule} />}</AnimatePresence>
       
       <ModalShell
@@ -1165,7 +1232,27 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
         <ImageUploader onSend={handleUploadAvatar} onCancel={() => setShowAvatarUploader(false)} />
       </ModalShell>
 
-      <AnimatePresence>{showParticipantPanel && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={() => setShowParticipantPanel(false)}><motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} onClick={(e) => e.stopPropagation()} className="glass clip-hud mx-6 max-w-sm border-cyber-cyan/20 p-6"><div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2"><Users size={16} className="text-cyber-cyan" /><span className="font-mono text-sm tracking-widest text-cyber-cyan">PARTICIPANTES · {totalParticipants}</span></div><button onClick={() => setShowParticipantPanel(false)} className="text-cyber-text-dim hover:text-cyber-red"><X size={16} /></button></div><div className="max-h-64 space-y-2 overflow-y-auto"><div className="flex items-center gap-2 rounded border border-cyber-green/20 bg-cyber-green/5 px-3 py-2"><StatusDot online={true} size={6} /><span className="font-mono text-xs text-cyber-green">{nickname}</span><span className="font-mono text-[9px] text-cyber-text-faint">(VOCÊ)</span>{getDeviceIcon({ id: participantId, room_id: roomId, nickname, joined_at: '', last_seen: '', device_id: deviceIdRef.current })}</div>{allParticipants.filter((p) => p.id !== participantId).map((p) => { const isOnline = onlinePeerIds.has(p.id); const isSameDevice = p.device_id === deviceIdRef.current; return (<div key={p.id} className="flex items-center gap-2 rounded border border-cyber-border px-3 py-2"><StatusDot online={isOnline} size={6} /><span className="truncate font-mono text-xs text-cyber-text">{p.nickname}</span>{isSameDevice && <span className="font-mono text-[9px] text-cyber-cyan/40">OUTRO DISPOSITIVO SEU</span>}{getDeviceIcon(p)}</div>); })}{allParticipants.length <= 1 && <div className="py-4 text-center font-mono text-[10px] tracking-widest text-cyber-text-faint">AGUARDANDO PARTICIPANTES...</div>}</div></motion.div></motion.div>)}</AnimatePresence>
+      <ModalShell open={showParticipantPanel} onClose={() => setShowParticipantPanel(false)} title={`Participantes · ${totalParticipants}`} icon={<Users size={20} aria-hidden="true" />} size="sm" initialFocusRef={participantFirstRef}>
+        <div className="space-y-2">
+          <div ref={participantFirstRef} tabIndex={-1} className="flex min-h-11 items-center gap-2 rounded border border-cyber-green/20 bg-cyber-green/5 px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
+            <StatusDot online={true} size={6} />
+            <span className="min-w-0 flex-1 truncate font-sans text-[15px] text-cyber-green">{nickname}</span>
+            <span className="shrink-0 font-sans text-[13px] text-cyber-text-dim">(tu)</span>
+            {getDeviceIcon({ id: participantId, room_id: roomId, nickname, joined_at: '', last_seen: '', device_id: deviceIdRef.current })}
+          </div>
+          {allParticipants.filter((p) => p.id !== participantId).map((p) => {
+            const isOnline = onlinePeerIds.has(p.id);
+            const isSameDevice = p.device_id === deviceIdRef.current;
+            return <div key={p.id} className="flex min-h-11 items-center gap-2 rounded border border-cyber-border px-3 py-2">
+              <StatusDot online={isOnline} size={6} />
+              <span className="min-w-0 flex-1 truncate font-sans text-[15px] text-cyber-text">{p.nickname}</span>
+              {isSameDevice && <span className="shrink-0 font-sans text-[13px] text-cyber-text-dim">Outro dispositivo teu</span>}
+              {getDeviceIcon(p)}
+            </div>;
+          })}
+          {allParticipants.length <= 1 && <p className="py-4 text-center font-sans text-sm text-cyber-text-dim">A aguardar participantes…</p>}
+        </div>
+      </ModalShell>
 
       <ModalShell open={showPinSetup} onClose={() => { setShowPinSetup(false); setNewPin(''); }} title="Definir PIN" tone="default" icon={<Lock size={20} aria-hidden="true" />} dismissible={false} initialFocusRef={pinSetupRef} footer={<div className="flex gap-2"><button type="button" onClick={() => { setShowPinSetup(false); setNewPin(''); }} className="ds-btn-secondary flex-1">Cancelar</button><button type="button" onClick={async () => { if (newPin.length === 4) { await setPin(newPin); setShowPinSetup(false); setNewPin(''); setIsLocked(true); localStorage.setItem(`cipherline_locked_${roomId}`, 'true'); } }} disabled={newPin.length !== 4} className="ds-btn-primary flex-1 disabled:opacity-30">Guardar</button></div>}>
         <p className="mb-5 font-sans text-sm leading-relaxed text-cyber-text-dim">Ainda não tens um PIN. Define um PIN de 4 dígitos para bloqueares o ecrã rapidamente no futuro.</p>
