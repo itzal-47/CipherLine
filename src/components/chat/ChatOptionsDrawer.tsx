@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowLeft, Clock, Eye, EyeOff, FileText, Image as ImageIcon, Lock, Phone, Settings, UserPlus, Video } from 'lucide-react';
+import { Clock, Eye, EyeOff, FileText, Image as ImageIcon, Lock, Phone, Settings, UserPlus, Video, X } from 'lucide-react';
 import { CopyButton } from '@/components/CopyButton';
 
 interface ChatOptionsDrawerProps {
@@ -68,7 +68,7 @@ export function ChatOptionsDrawer({ open, roomCode, cryptoVersion, roomSecret, b
     onClose();
     action();
   };
-  const actionClass = 'ds-menu-item min-h-11 text-[15px]';
+  const actionClass = 'ds-menu-item min-h-[44px] text-[15px]';
   const separatorClass = 'my-1 border-t border-cyber-border';
 
   return createPortal(
@@ -88,16 +88,15 @@ export function ChatOptionsDrawer({ open, roomCode, cryptoVersion, roomSecret, b
         >
           <div className="flex shrink-0 items-center justify-between border-b border-cyber-border px-4 pb-3">
             <h2 className="font-sans text-base font-semibold text-cyber-text">Opções</h2>
-            <button ref={closeButtonRef} type="button" aria-label="Fechar opções" onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded text-cyber-text-dim hover:bg-cyber-panel focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green"><ArrowLeft size={20} aria-hidden="true" /></button>
+            <button ref={closeButtonRef} type="button" aria-label="Fechar opções" onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded text-cyber-text-dim hover:bg-cyber-panel focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green"><X size={20} aria-hidden="true" /></button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3">
-            <h3 className="mb-2 px-1 font-sans text-sm font-medium text-cyber-text-dim">Código da sala</h3>
-            <div className="ds-glass mb-3 p-3">
+            <div className="ds-glass mb-2.5 p-2.5">
               <div className="flex items-start gap-2">
                 <span className="min-w-0 flex-1 select-text break-all font-mono text-lg text-cyber-text">{roomCode}</span>
-                <CopyButton text={roomCode} label="Copiar" className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded px-2 text-xs hover:bg-cyber-green/10" />
+                <CopyButton text={roomCode} label="Copiar" className="!font-sans !text-sm !tracking-normal flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded px-2 hover:bg-cyber-green/10" labelClassName="text-cyber-green" />
               </div>
-              <p className="mt-2 font-mono text-xs text-cyber-amber">{cryptoVersion === 2 ? 'Cifragem v2: a chave vem do segredo do convite.' : 'Cifragem v1 (legado): o código da sala é a chave.'}</p>
+              <p className={`mt-1 font-mono text-xs ${cryptoVersion === 2 ? 'text-cyber-text-dim' : 'text-cyber-amber'}`}>{cryptoVersion === 2 ? 'Cifragem v2 ativa' : 'Cifragem v1 (legado)'}</p>
             </div>
 
             {cryptoVersion === 2 && roomSecret && <button type="button" className={actionClass} onClick={() => runAction(onInvite)}><UserPlus size={20} aria-hidden="true"/><span>Convidar</span></button>}
