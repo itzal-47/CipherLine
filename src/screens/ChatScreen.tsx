@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowDown, Send, AlertTriangle, Settings, Lock, Clock, X, Users, Smartphone, Monitor, Mic, Image as ImageIcon, Phone, Video, Reply, XCircle, WifiOff, Sparkles, FileText, Eye, EyeOff, Pin, MoreVertical, BarChart2, Brain, Camera, Hash, UserPlus } from 'lucide-react';
+import { ArrowDown, AlertTriangle, Settings, Lock, X, Users, Smartphone, Monitor, Image as ImageIcon, Phone, Video, FileText, Pin, BarChart2, Brain, Camera, Hash } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { playSendSound, playReceiveSound } from '@/lib/audio';
 import { getDeviceId, getHiddenMessageIds, hideMessageLocally } from '@/lib/device';
@@ -15,6 +15,9 @@ import { StatusDot } from '@/components/StatusDot';
 import { CopyButton } from '@/components/CopyButton';
 import { Typewriter } from '@/components/Typewriter';
 import { ChatMessage } from '@/components/ChatMessage';
+import { ChatHeader } from '@/components/chat/ChatHeader';
+import { ChatComposer } from '@/components/chat/ChatComposer';
+import { ChatOptionsDrawer } from '@/components/chat/ChatOptionsDrawer';
 import { AudioRecorder } from '@/components/AudioRecorder';
 import { ImageUploader } from '@/components/ImageUploader';
 import { CapsuleComposer } from '@/components/CapsuleComposer';
@@ -63,6 +66,7 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
   const roomCredentials = useMemo<RoomCredentials>(() => ({ roomId, participantId, secret: participantSecret }), [roomId, participantId, participantSecret]);
   const [messages, setMessages] = useState<DecodedMessage[]>([]);
   const [input, setInput] = useState('');
+  const [isSendingText, setIsSendingText] = useState(false);
   const [isLocked, setIsLocked] = useState(() => localStorage.getItem(`cipherline_locked_${roomId}`) === 'true');
   const [pinInput, setPinInput] = useState('');
   const [showPinSetup, setShowPinSetup] = useState(false);
@@ -73,6 +77,8 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
   const [whisperTo, setWhisperTo] = useState<Participant | null>(null);
   const [isOwner, setIsOwner] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
+  const optionsButtonRef = useRef<HTMLButtonElement>(null);
+  const closeOptionsButtonRef = useRef<HTMLButtonElement>(null);
   const [showInvite, setShowInvite] = useState(false);
   
   // EI VORAK E SALAS
@@ -126,7 +132,6 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
   const pasteRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pasteEditVersionRef = useRef(0);
   const [showCapsuleComposer, setShowCapsuleComposer] = useState(false);
-  const [showEivorakMenu, setShowEivorakMenu] = useState(false);
   const [includeRecentContext, setIncludeRecentContext] = useState(false);
   const [showAiConsent, setShowAiConsent] = useState(false);
   const [recapConfirmCount, setRecapConfirmCount] = useState<number | null>(null);
@@ -165,7 +170,6 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
   const typingTimeoutsRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const presenceIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const presenceCheckRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -560,25 +564,37 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
   const maybeRequestPush = async () => { if (hasInteracted) return; setHasInteracted(true); const granted = await requestNotificationPermission(); if (granted) await subscribeToPush(participantId); };
 
   const handleSend = async () => {
+    if (isSendingText) return;
     setHasViewedChat(true);
-    const text = input.trim(); if (!text) return; maybeRequestPush(); const messageId = crypto.randomUUID(); const encrypted = await rc.encryptText(text, { messageId, type: 'text' }); const burnJson = burnConfig.seconds > 0 ? JSON.parse(JSON.stringify(burnConfig)) : null; let msg: any;
-    try { 
-      msg = await insertMessageSecure({ 
-        roomId, participantId, secret: participantSecret, encryptedContent: encrypted, 
-        burnConfig: burnJson, replyToMessageId: replyTo?.id || null,
-        targetParticipantId: whisperTo?.id || null, messageId
-      }); 
-    } catch { setSystemMessage('FALHA AO ENVIAR MENSAGEM'); return; }
-    if (msg) {
-      if (!focusMode) playSendSound(); 
-      setPulseKey((k) => k + 1);
-      setMessages((prev) => [...prev, { id: messageId, senderId: participantId, senderNickname: nickname, encryptedContent: encrypted, plaintext: text, createdAt: msg.created_at, isOwn: true, state: 'decoded', destroyAt: burnConfig.seconds > 0 ? Date.now() + (burnConfig.seconds * 1000) : null, burnConfig: burnConfig.seconds > 0 ? burnConfig : null, reactions: [], readBy: [], messageType: 'text' as MessageType, storagePath: null, durationSeconds: null, replyToMessageId: replyTo?.id || null, replyToSenderNickname: replyTo?.senderNickname || null, replyToPlaintext: replyTo?.plaintext?.slice(0, 80) || null, capsuleUnlockAt: null, senderDisplayName: null, senderAvatarUrl: null, targetParticipantId: whisperTo?.id || null, isPinned: false, pollData: null, burnAfterListen: false, fileName: null }]);
-      setInput(''); const repliedTo = replyTo; setReplyTo(null); setWhisperTo(null); 
-      
-      // AQUI ESTÁ A LÓGICA: Se for sistema, ou se tiver @eivorak, chama a IA
-      if (/@eivorak\b/i.test(text) || isSystemRoom) {
-        triggerEivorak(text, repliedTo);
+    const text = input.trim(); if (!text) return;
+    setIsSendingText(true);
+    try {
+      maybeRequestPush();
+      const messageId = crypto.randomUUID();
+      const encrypted = await rc.encryptText(text, { messageId, type: 'text' });
+      const burnJson = burnConfig.seconds > 0 ? JSON.parse(JSON.stringify(burnConfig)) : null;
+      let msg: any;
+      try {
+        msg = await insertMessageSecure({
+          roomId, participantId, secret: participantSecret, encryptedContent: encrypted,
+          burnConfig: burnJson, replyToMessageId: replyTo?.id || null,
+          targetParticipantId: whisperTo?.id || null, messageId
+        });
+      } catch {
+        setSystemMessage('FALHA AO ENVIAR MENSAGEM');
+        return;
       }
+      if (msg) {
+        if (!focusMode) playSendSound();
+        setPulseKey((k) => k + 1);
+        setMessages((prev) => [...prev, { id: messageId, senderId: participantId, senderNickname: nickname, encryptedContent: encrypted, plaintext: text, createdAt: msg.created_at, isOwn: true, state: 'decoded', destroyAt: burnConfig.seconds > 0 ? Date.now() + (burnConfig.seconds * 1000) : null, burnConfig: burnConfig.seconds > 0 ? burnConfig : null, reactions: [], readBy: [], messageType: 'text' as MessageType, storagePath: null, durationSeconds: null, replyToMessageId: replyTo?.id || null, replyToSenderNickname: replyTo?.senderNickname || null, replyToPlaintext: replyTo?.plaintext?.slice(0, 80) || null, capsuleUnlockAt: null, senderDisplayName: null, senderAvatarUrl: null, targetParticipantId: whisperTo?.id || null, isPinned: false, pollData: null, burnAfterListen: false, fileName: null }]);
+        setInput(''); const repliedTo = replyTo; setReplyTo(null); setWhisperTo(null);
+        if (/@eivorak\b/i.test(text) || isSystemRoom) {
+          triggerEivorak(text, repliedTo);
+        }
+      }
+    } finally {
+      setIsSendingText(false);
     }
   };
 
@@ -912,7 +928,7 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
   const totalParticipants = allParticipants.length;
   const burnLabel = burnConfig.mode === 'off' ? 'OFF' : burnConfig.mode === 'on_read' ? '6s' : burnConfig.mode === '24h' ? '24H' : burnConfig.mode === '7d' ? '7D' : `${burnConfig.seconds}s`;
   const typingNames = Array.from(typingPeers).map((id) => allParticipants.find((x) => x.id === id)?.nickname || '').filter(Boolean);
-  const typingText = typingNames.length === 0 ? '' : typingNames.length === 1 ? `${typingNames[0]} está digitando` : typingNames.length === 2 ? `${typingNames[0]} e ${typingNames[1]} estão digitando` : `${typingNames.length} pessoas estão digitando`;
+  const typingText = typingNames.length === 0 ? '' : typingNames.length === 1 ? `${typingNames[0]} está a escrever…` : typingNames.length === 2 ? `${typingNames[0]} e ${typingNames[1]} estão a escrever…` : `${typingNames.length} pessoas estão a escrever…`;
   const getDeviceIcon = (p: Participant) => p.device_id === deviceIdRef.current ? (/Mobi|Android/i.test(navigator.userAgent) ? <Smartphone size={9} className="text-cyber-cyan/40" /> : <Monitor size={9} className="text-cyber-cyan/40" />) : null;
   const unreadCount = messages.filter(m => !m.isOwn && !m.readBy.some(r => r.participant_id === participantId)).length;
 
@@ -928,116 +944,51 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
   return (
     <div className="relative flex h-full flex-col">
       {bgUrl && <ChatBackground imageUrl={bgUrl} mode={bgMode} pulseKey={pulseKey} />}
-      <div className="glass clip-hud-sm relative z-20 flex items-center justify-between px-4 py-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex min-w-0 flex-col">
-            <div className="flex min-w-0 items-center gap-2">
-              {roomAvatarUrl ? (
-                <img
-                  src={roomAvatarUrl}
-                  alt=""
-                  className="h-6 w-6 shrink-0 rounded-full border border-cyber-green/30 object-cover glow-green"
-                />
-              ) : (
-                <motion.span animate={{ scale: [1, 1.15, 1] }} transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }} className="shrink-0"><Lock size={12} className="text-cyber-green glow-green" /></motion.span>
-              )}
-              <span className="truncate font-mono text-sm font-bold tracking-widest text-cyber-green glow-green">{roomName || roomCode}</span>
-              <span
-                title={cryptoVersion === 2 ? 'Cifragem versão 2: a chave vem do segredo do convite.' : 'Cifragem versão 1: o código da sala é a chave.'}
-                aria-label={cryptoVersion === 2 ? 'Cifragem versão 2: a chave vem do segredo do convite.' : 'Cifragem versão 1: o código da sala é a chave.'}
-                role="note"
-                className="shrink-0 font-mono text-[8px] text-cyber-text-faint"
-              >
-                {cryptoVersion === 2 ? 'CIFRAGEM V2' : 'CIFRAGEM V1 · LEGADO'}
-              </span>
-              <CopyButton text={roomCode} label="COPIAR" />
-              {roomName && <span className="shrink-0 font-mono text-[9px] tracking-widest text-cyber-text-faint">{roomCode}</span>}
-              {connectionStatus !== 'connected' && (
-                <motion.span animate={{ opacity: [0.4, 1, 0.4] }} transition={{ duration: 1.2, repeat: Infinity }} className={`flex shrink-0 items-center gap-1 font-mono text-[9px] tracking-widest ${connectionStatus === 'offline' ? 'text-red-400' : 'text-cyber-amber'}`}>
-                  <WifiOff size={10} />{connectionStatus === 'offline' ? 'OFFLINE' : 'RECONECTANDO...'}
-                </motion.span>
-              )}
-            </div>
-            <button onClick={() => setShowParticipantPanel(true)} className="mt-0.5 flex items-center gap-1.5">
-              <StatusDot online={onlineCount > 0} size={6} />
-              <span className="font-mono text-[10px] tracking-widest text-cyber-text-dim">{onlineCount > 0 ? `${onlineCount + 1} CONECTADO${onlineCount + 1 > 1 ? 'S' : ''}` : 'AGUARDANDO PARTICIPANTES'}</span>
-              <Users size={10} className="text-cyber-text-faint" />
-            </button>
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          
-          <button onClick={() => { 
-            if (!hasPin()) { setShowPinSetup(true); } 
-            else { setIsLocked(true); localStorage.setItem(`cipherline_locked_${roomId}`, 'true'); }
-          }} className="p-2 text-cyber-amber hover:text-cyber-amber/70 transition-colors" title="Bloquear Ecrã"><Lock size={18} /></button>
+      <ChatHeader roomName={roomName} roomCode={roomCode} roomAvatarUrl={roomAvatarUrl} cryptoVersion={cryptoVersion} connectionStatus={connectionStatus} onlineCount={onlineCount} onBack={handleVoltar} onParticipants={() => setShowParticipantPanel(true)} onCall={() => handleStartCall(false)} onMenu={() => setShowMenu(true)} optionsButtonRef={optionsButtonRef} />
 
-          <button onClick={() => setShowMenu(true)} className="p-2 text-cyber-text-dim hover:text-cyber-text transition-colors" title="Menu"><MoreVertical size={18} /></button>
+      <ChatOptionsDrawer
+        open={showMenu}
+        roomCode={roomCode}
+        cryptoVersion={cryptoVersion}
+        roomSecret={roomSecret}
+        burnLabel={burnLabel}
+        isGhost={isGhost}
+        onClose={() => setShowMenu(false)}
+        closeButtonRef={closeOptionsButtonRef}
+        triggerRef={optionsButtonRef}
+        onInvite={() => setShowInvite(true)}
+        onLock={() => {
+          if (!hasPin()) setShowPinSetup(true);
+          else {
+            setIsLocked(true);
+            localStorage.setItem(`cipherline_locked_${roomId}`, 'true');
+          }
+        }}
+        onVoiceCall={() => handleStartCall(false)}
+        onVideoCall={() => handleStartCall(true)}
+        onBurnSettings={() => setShowBurnSettings(true)}
+        onToggleGhost={() => setIsGhost((value) => !value)}
+        onBackground={() => setShowBgSettings(true)}
+        onPaste={() => setShowPaste(true)}
+        onRoomSettings={() => setShowChannelSettings(true)}
+      />
 
-          <button onClick={handleVoltar} className="flex items-center gap-1 font-mono text-xs tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-green ml-1" title="Voltar ao Dashboard"><ArrowDown className="rotate-90" size={14} />VOLTAR</button>
-        </div>
-      </div>
-
-      <AnimatePresence>
-        {showMenu && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-[60] bg-black/60 backdrop-blur-sm" onClick={() => setShowMenu(false)}>
-            <motion.div 
-              initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-              onClick={(e) => e.stopPropagation()}
-              className="absolute right-0 top-0 h-full w-64 glass border-l border-cyber-border p-4 flex flex-col gap-2"
-            >
-              <div className="flex items-center justify-between mb-4 border-b border-cyber-border pb-2">
-                <span className="font-mono text-xs tracking-widest text-cyber-green">OPÇÕES</span>
-                <button onClick={() => setShowMenu(false)} className="text-cyber-text-dim hover:text-cyber-red"><X size={16} /></button>
-              </div>
-
-              {cryptoVersion === 2 && roomSecret && (
-                <button onClick={() => { setShowInvite(true); setShowMenu(false); }} className="flex min-h-11 items-center gap-3 px-3 py-2 font-mono text-xs tracking-widest text-cyber-green hover:bg-cyber-green/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyber-green/60">
-                  <UserPlus size={16} aria-hidden="true" /> CONVIDAR
-                </button>
-              )}
-              <button onClick={() => { setIsGhost(!isGhost); setShowMenu(false); }} className={`flex items-center gap-3 px-3 py-2 font-mono text-xs tracking-widest transition-colors ${isGhost ? 'text-cyber-cyan bg-cyber-cyan/10' : 'text-cyber-text-dim hover:bg-cyber-panel/50'}`}>
-                {isGhost ? <EyeOff size={16} /> : <Eye size={16} />} MODO FANTASMA
-              </button>
-              <button onClick={() => { handleStartCall(false); setShowMenu(false); }} className="flex items-center gap-3 px-3 py-2 font-mono text-xs tracking-widest text-cyber-text-dim hover:bg-cyber-panel/50 transition-colors">
-                <Phone size={16} /> CHAMADA DE VOZ
-              </button>
-              <button onClick={() => { handleStartCall(true); setShowMenu(false); }} className="flex items-center gap-3 px-3 py-2 font-mono text-xs tracking-widest text-cyber-text-dim hover:bg-cyber-panel/50 transition-colors">
-                <Video size={16} /> CHAMADA DE VÍDEO
-              </button>
-              <button onClick={() => { setShowBurnSettings(true); setShowMenu(false); }} className="flex items-center gap-3 px-3 py-2 font-mono text-xs tracking-widest text-cyber-text-dim hover:bg-cyber-panel/50 transition-colors">
-                <Clock size={16} /> AUTODESTRUIÇÃO ({burnLabel})
-              </button>
-              <button onClick={() => { setShowBgSettings(true); setShowMenu(false); }} className="flex items-center gap-3 px-3 py-2 font-mono text-xs tracking-widest text-cyber-text-dim hover:bg-cyber-panel/50 transition-colors">
-                <ImageIcon size={16} /> FUNDO DE TELA
-              </button>
-              <button onClick={() => { setShowPaste(true); setShowMenu(false); }} className="flex items-center gap-3 px-3 py-2 font-mono text-xs tracking-widest text-cyber-text-dim hover:bg-cyber-panel/50 transition-colors">
-                <FileText size={16} /> CIPHERPASTE
-              </button>
-              <button onClick={() => { setShowChannelSettings(true); setShowMenu(false); }} className="flex items-center gap-3 px-3 py-2 font-mono text-xs tracking-widest text-cyber-text-dim hover:bg-cyber-panel/50 transition-colors">
-                <Settings size={16} /> CONFIGURAÇÕES
-              </button>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence>{systemMessage && (<motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="z-10 flex items-center justify-center py-1"><span className="font-mono text-[10px] tracking-widest text-cyber-cyan/60">{`[ ${systemMessage} ]`}</span></motion.div>)}</AnimatePresence>
+      <AnimatePresence>{systemMessage && (<motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="z-10 flex items-center justify-center py-1"><span className="font-mono text-[11px] tracking-widest text-cyber-cyan/60">{`[ ${systemMessage} ]`}</span></motion.div>)}</AnimatePresence>
 
       {/* DAILY RECAP BANNER */}
       <AnimatePresence>
         {showRecapBanner && unreadCount > 10 && !isRecaping && (
           <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="z-10 flex items-center justify-center px-4 py-2 border-b border-cyber-magenta/20 bg-cyber-magenta/5">
             <div className="flex flex-wrap items-center justify-center gap-3">
-              <span className="font-mono text-[10px] text-cyber-magenta tracking-widest flex items-center gap-1"><Brain size={12} /> TENS {unreadCount} MENSAGENS NÃO LIDAS.</span>
-              <button onClick={handleRecap} className="clip-hud-sm border border-cyber-magenta/40 bg-cyber-magenta/20 px-3 py-1 font-mono text-[10px] tracking-widest text-cyber-magenta hover:bg-cyber-magenta/30">RESUMIR COM EIVORAK</button>
+              <span className="font-mono text-[11px] text-cyber-magenta tracking-widest flex items-center gap-1"><Brain size={12} /> TENS {unreadCount} MENSAGENS NÃO LIDAS.</span>
+              <button onClick={handleRecap} className="clip-hud-sm border border-cyber-magenta/40 bg-cyber-magenta/20 px-3 py-1 font-mono text-[11px] tracking-widest text-cyber-magenta hover:bg-cyber-magenta/30">RESUMIR COM EIVORAK</button>
               <button onClick={() => setShowRecapBanner(false)} className="text-cyber-text-faint hover:text-cyber-red"><X size={14} /></button>
             </div>
           </motion.div>
         )}
         {isRecaping && (
           <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="z-10 flex items-center justify-center px-4 py-2 border-b border-cyber-magenta/20 bg-cyber-magenta/5">
-            <span className="font-mono text-[10px] text-cyber-magenta tracking-widest animate-pulse flex items-center gap-2"><Brain size={12} /> EIVORAK ESTÁ A LER O QUE PERDESTE...</span>
+            <span className="font-mono text-[11px] text-cyber-magenta tracking-widest animate-pulse flex items-center gap-2"><Brain size={12} /> EIVORAK ESTÁ A LER O QUE PERDESTE...</span>
           </motion.div>
         )}
       </AnimatePresence>
@@ -1048,7 +999,7 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
             <div className="flex items-center gap-2 min-w-0">
               <Pin size={14} className="text-cyber-amber shrink-0" />
               <div className="min-w-0 truncate">
-                <span className="font-mono text-[10px] text-cyber-amber mr-2">{pinnedMessage.senderNickname}:</span>
+                <span className="font-mono text-[11px] text-cyber-amber mr-2">{pinnedMessage.senderNickname}:</span>
                 <span className="font-mono text-xs text-cyber-text-dim truncate">{pinnedMessage.messageType === 'poll' ? 'Enquete' : pinnedMessage.plaintext}</span>
               </div>
             </div>
@@ -1057,46 +1008,44 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
         </div>
       )}
 
-      <div ref={scrollContainerRef} onScroll={handleScroll} className="relative z-10 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4">
-        <div className="mx-auto flex max-w-2xl flex-col gap-3">
-          <div className="mb-4 text-center"><span className="font-mono text-[10px] tracking-widest text-cyber-text-faint"><Typewriter text={isSystemRoom ? "ESTÁS NA SALA DO EIVORAK. ELE VAI RESPONDER A TUDO." : "CANAL SEGURO ATIVO · MENSAGENS SÃO CIFRADAS PONTA-A-PONTA"} speed={20} showCursor={false} /></span></div>
-          <AnimatePresence>{messages.map((msg) => (<div key={msg.id} data-msg-id={msg.id} className="rounded transition-all duration-1000"><ChatMessage message={msg} rc={rc} participantId={participantId} mediaCredentials={roomCredentials} isOwner={isOwner} onDestroy={handleDestroy} onDeleteForMe={handleDeleteForMe} onReact={handleReact} onReply={setReplyTo} onReplyPrivate={handleReplyPrivate} onWhisper={(m) => setWhisperTo({ id: m.senderId, nickname: m.senderNickname } as Participant)} onPin={handlePinMessage} onScrollToMessage={handleScrollToMessage} onVote={handleVote} /></div>))}</AnimatePresence>
-          {eivorakThinking && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex min-w-0 items-center gap-2"><span className="truncate font-mono text-xs text-cyber-magenta/70">EIVORAK ESTÁ PENSANDO</span><div className="flex shrink-0 gap-1">{[0, 1, 2].map((i) => <motion.span key={i} className="h-1 w-1 rounded-full bg-cyber-magenta" animate={{ opacity: [0.3, 1, 0.3] }} transition={{ duration: 0.8, repeat: Infinity, delay: i * 0.15 }} />)}</div></motion.div>)}
-          {typingText && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex min-w-0 items-center gap-2"><span className="truncate font-mono text-xs text-cyber-cyan/60">{typingText}</span><div className="flex shrink-0 gap-1">{[0, 1, 2].map((i) => <motion.span key={i} className="h-1 w-1 rounded-full bg-cyber-cyan" animate={{ opacity: [0.3, 1, 0.3] }} transition={{ duration: 1, repeat: Infinity, delay: i * 0.2 }} />)}</div></motion.div>)}
-          <div ref={messagesEndRef} />
+      <div className="relative z-10 min-h-0 flex-1">
+        <div ref={scrollContainerRef} onScroll={handleScroll} className="absolute inset-0 overflow-y-auto overflow-x-hidden px-4 py-4">
+          <div className="mx-auto flex max-w-2xl flex-col gap-3">
+            <div className="mb-4 text-center"><span className="font-mono text-xs tracking-widest text-cyber-text-faint"><Typewriter text={isSystemRoom ? "ESTÁS NA SALA DO EIVORAK. ELE VAI RESPONDER A TUDO." : "CANAL SEGURO ATIVO · MENSAGENS SÃO CIFRADAS PONTA-A-PONTA"} speed={20} showCursor={false} /></span></div>
+            <AnimatePresence>{messages.map((msg) => (<div key={msg.id} data-msg-id={msg.id} className="rounded transition-all duration-1000"><ChatMessage message={msg} rc={rc} participantId={participantId} mediaCredentials={roomCredentials} isOwner={isOwner} onDestroy={handleDestroy} onDeleteForMe={handleDeleteForMe} onReact={handleReact} onReply={setReplyTo} onReplyPrivate={handleReplyPrivate} onWhisper={(m) => setWhisperTo({ id: m.senderId, nickname: m.senderNickname } as Participant)} onPin={handlePinMessage} onScrollToMessage={handleScrollToMessage} onVote={handleVote} /></div>))}</AnimatePresence>
+            <div className="min-h-5">{eivorakThinking && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex min-w-0 items-center gap-2"><span className="truncate font-mono text-xs text-cyber-magenta/70">EiVORAK a pensar…</span><div className="flex shrink-0 gap-1">{[0, 1, 2].map((i) => <motion.span key={i} className="h-1 w-1 rounded-full bg-cyber-magenta" animate={{ opacity: [0.3, 1, 0.3] }} transition={{ duration: 0.8, repeat: Infinity, delay: i * 0.15 }} />)}</div></motion.div>)}
+              {typingText && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex min-w-0 items-center gap-2"><span className="truncate font-mono text-xs text-cyber-cyan/60">{typingText}</span><div className="flex shrink-0 gap-1">{[0, 1, 2].map((i) => <motion.span key={i} className="h-1 w-1 rounded-full bg-cyber-cyan" animate={{ opacity: [0.3, 1, 0.3] }} transition={{ duration: 1, repeat: Infinity, delay: i * 0.2 }} />)}</div></motion.div>)}</div>
+            <div ref={messagesEndRef} />
+          </div>
         </div>
+        <AnimatePresence>{showScrollButton && (<motion.button initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }} onClick={() => { setAutoScroll(true); scrollToBottom(); }} aria-label="Ir para o fim" className="ds-glass absolute bottom-4 right-4 z-30 flex h-11 w-11 items-center justify-center rounded-full text-cyber-green"><ArrowDown size={20} aria-hidden="true" />{unreadCount > 0 && <span aria-hidden="true" className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-cyber-magenta px-1 font-mono text-[11px] text-cyber-bg">{unreadCount > 9 ? '9+' : unreadCount}</span>}</motion.button>)}</AnimatePresence>
       </div>
-
-      <AnimatePresence>{showScrollButton && (<motion.button initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }} onClick={() => { setAutoScroll(true); scrollToBottom(); }} className="absolute bottom-20 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 clip-hud-sm border border-cyber-green/30 bg-cyber-bg/80 px-4 py-2 font-mono text-xs tracking-widest text-cyber-green backdrop-blur"><ArrowDown size={12} />NOVAS MENSAGENS</motion.button>)}</AnimatePresence>
 
       <AnimatePresence>{showAudioRecorder && (<motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 20 }} className="z-20 px-4 pb-2"><div className="mx-auto max-w-2xl"><AudioRecorder onSend={handleSendAudio} onCancel={() => setShowAudioRecorder(false)} /></div></motion.div>)}</AnimatePresence>
 
       <AnimatePresence>{showImageUploader && (<motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 20 }} className="z-20 px-4 pb-2"><div className="mx-auto max-w-2xl"><ImageUploader onSend={handleSendImage} onCancel={() => setShowImageUploader(false)} /></div></motion.div>)}</AnimatePresence>
 
-      {uploadProgress !== null && (<div className="z-20 px-4 pb-1"><div className="mx-auto max-w-2xl"><div className="flex items-center gap-2"><span className="font-mono text-[10px] text-cyber-cyan/60">ENVIANDO...</span><div className="h-0.5 flex-1 overflow-hidden rounded-full bg-cyber-border"><motion.div className="h-full bg-cyber-cyan" animate={{ width: `${uploadProgress}%` }} transition={{ duration: 0.2 }} /></div><span className="font-mono text-[10px] text-cyber-cyan/60">{uploadProgress}%</span></div></div></div>)}
+      {uploadProgress !== null && (<div className="z-20 px-4 pb-1"><div className="mx-auto max-w-2xl"><div className="flex items-center gap-2"><span className="font-mono text-[11px] text-cyber-cyan/60">A ENVIAR…</span><div className="h-0.5 flex-1 overflow-hidden rounded-full bg-cyber-border"><motion.div className="h-full bg-cyber-cyan" animate={{ width: `${uploadProgress}%` }} transition={{ duration: 0.2 }} /></div><span className="font-mono text-[11px] text-cyber-cyan/60">{uploadProgress}%</span></div></div></div>)}
 
-      {replyTo && (<div className="z-20 px-4 pb-1"><div className="mx-auto max-w-2xl"><div className="flex items-center gap-2 border-l-2 border-cyber-cyan/40 bg-cyber-cyan/5 px-3 py-2"><Reply size={12} className="shrink-0 text-cyber-cyan/60" /><div className="min-w-0 flex-1"><div className="font-mono text-[10px] tracking-widest text-cyber-cyan/60">{replyTo.senderNickname}</div><div className="truncate font-mono text-xs text-cyber-text-dim">{replyTo.plaintext?.slice(0, 80) || '[mensagem]'}</div></div><button onClick={() => setReplyTo(null)} className="shrink-0 text-cyber-text-faint transition-colors hover:text-cyber-red"><XCircle size={14} /></button></div></div></div>)}
-
-      {whisperTo && (<div className="z-20 px-4 pb-1"><div className="mx-auto max-w-2xl"><div className="flex items-center gap-2 border-l-2 border-cyber-magenta/40 bg-cyber-magenta/5 px-3 py-2"><Sparkles size={12} className="shrink-0 text-cyber-magenta/60" /><div className="min-w-0 flex-1"><div className="font-mono text-[10px] tracking-widest text-cyber-magenta/60">SUSSURRO PARA</div><div className="truncate font-mono text-xs text-cyber-magenta/80">{whisperTo.nickname}</div></div><button onClick={() => setWhisperTo(null)} className="shrink-0 text-cyber-magenta/60 transition-colors hover:text-cyber-red"><XCircle size={14} /></button></div></div></div>)}
-
-      <div className="relative z-20 px-4 pb-4 pt-2">
-        <div className="mx-auto max-w-2xl">
-          <div className="glass clip-hud-sm flex items-center gap-2 px-4 py-3">
-            <span className="font-mono text-cyber-green-dim">&gt;</span>
-            <input ref={inputRef} type="text" name="message" aria-label="Mensagem" autoComplete="off" value={input} onChange={(e) => { setInput(e.target.value); broadcastTyping(); }} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); } }} maxLength={500} placeholder="Escreve uma mensagem…" className="min-w-0 flex-1 bg-transparent font-mono text-sm text-cyber-green placeholder-cyber-text-faint focus:outline-none" />
-            <div className="relative shrink-0">
-              <motion.button whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }} onClick={() => setShowEivorakMenu((v) => !v)} className="relative text-cyber-magenta transition-colors hover:text-cyber-magenta/70" title="EiVORAK"><Sparkles size={16} />{includeRecentContext && <span className="absolute -right-2 -top-2 font-mono text-[8px] text-cyber-magenta">+CTX</span>}</motion.button>
-              <AnimatePresence>{showEivorakMenu && (<motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} className="absolute bottom-10 right-0 z-30 w-52 clip-hud-sm border border-cyber-magenta/30 bg-cyber-bg/95 p-1 backdrop-blur"><label className="flex min-h-11 items-center gap-2 border-b border-cyber-magenta/20 px-3 font-mono text-[9px] tracking-widest text-cyber-text-dim"><input type="checkbox" checked={includeRecentContext} onChange={(event) => setIncludeRecentContext(event.target.checked)} className="accent-cyber-magenta" /><span>INCLUIR CONVERSA RECENTE</span></label>{[{ label: 'RESUMIR CONVERSA', prompt: '@eivorak resume a conversa até aqui' }, { label: 'CONVIDAR PRO JOGO', prompt: '@eivorak vamos jogar ' }, { label: 'TRADUZIR', prompt: '@eivorak traduz: ' }, { label: 'TIRAR UMA DÚVIDA', prompt: '@eivorak ' }, { label: 'ANALISAR LINK', prompt: '@eivorak o que achas deste link: ' }].map((opt) => (<button key={opt.label} onClick={() => { setInput(opt.prompt); setShowEivorakMenu(false); inputRef.current?.focus(); }} className="block w-full min-h-11 px-3 py-2 text-left font-mono text-[10px] tracking-widest text-cyber-text-dim transition-colors hover:bg-cyber-magenta/10 hover:text-cyber-magenta">{opt.label}</button>))}</motion.div>)}</AnimatePresence>
-            </div>
-            
-            <motion.button whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }} onClick={() => setShowPollCreator(true)} aria-label="Criar enquete" className="flex h-11 w-11 shrink-0 items-center justify-center text-cyber-cyan transition-colors hover:text-cyber-cyan-dim disabled:opacity-40" title="Criar Enquete"><BarChart2 size={16} /></motion.button>
-            <motion.button whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }} onClick={() => setShowImageUploader(true)} aria-label="Enviar imagem" className="flex h-11 w-11 shrink-0 items-center justify-center text-cyber-cyan transition-colors hover:text-cyber-cyan-dim disabled:opacity-40" title="Enviar imagem"><ImageIcon size={16} /></motion.button>
-            <motion.button whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }} onClick={() => setShowCapsuleComposer(true)} aria-label="Cápsula do tempo" className="flex h-11 w-11 shrink-0 items-center justify-center text-cyber-amber transition-colors hover:text-cyber-amber/70 disabled:opacity-40" title="Cápsula do tempo"><Clock size={16} /></motion.button>
-            <motion.button whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }} onClick={() => setShowAudioRecorder(true)} aria-label="Gravar áudio" className="flex h-11 w-11 shrink-0 items-center justify-center text-cyber-cyan transition-colors hover:text-cyber-cyan-dim disabled:opacity-40" title="Gravar áudio"><Mic size={16} /></motion.button>
-            <motion.button whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }} onClick={handleSend} disabled={!input.trim()} className="shrink-0 text-cyber-green transition-colors hover:text-cyber-green-dim disabled:opacity-30"><Send size={16} /></motion.button>
-          </div>
-        </div>
-      </div>
+      <ChatComposer
+        value={input}
+        onChange={(value) => { setInput(value); broadcastTyping(); }}
+        onSend={handleSend}
+        onVoice={() => setShowAudioRecorder(true)}
+        replyTo={replyTo}
+        whisperTo={whisperTo}
+        onClearReply={() => setReplyTo(null)}
+        onClearWhisper={() => setWhisperTo(null)}
+        burnLabel={burnLabel}
+        onBurnSettings={() => setShowBurnSettings(true)}
+        includeRecentContext={includeRecentContext}
+        onIncludeRecentContext={setIncludeRecentContext}
+        onSelectPrompt={setInput}
+        sending={isSendingText}
+        onImage={() => setShowImageUploader(true)}
+        onPoll={() => setShowPollCreator(true)}
+        onCapsule={() => setShowCapsuleComposer(true)}
+      />
 
       {/* MODAL DE RECAP */}
       <AnimatePresence>{recapModalOpen && (
@@ -1152,13 +1101,13 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
       <AnimatePresence>{incomingCall && !activeCall && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-[60] flex items-center justify-center bg-black/70 backdrop-blur-sm"><motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} className="glass clip-hud mx-6 max-w-sm border-cyber-green/30 p-6 text-center"><motion.div animate={{ scale: [1, 1.2, 1] }} transition={{ duration: 1, repeat: Infinity }} className="mx-auto mb-4">{incomingCall.withVideo ? <Video size={32} className="text-cyber-cyan" /> : <Phone size={32} className="text-cyber-green" />}</motion.div><p className="mb-1 font-mono text-sm text-cyber-green">{incomingCall.fromNickname}</p><p className="mb-6 font-mono text-xs text-cyber-text-dim">{incomingCall.withVideo ? 'CHAMADA DE VÍDEO' : 'CHAMADA DE VOZ'}</p><div className="flex gap-3"><button onClick={handleDeclineCall} className="clip-hud-sm flex-1 border border-cyber-red/30 bg-cyber-red/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-red transition-colors hover:bg-cyber-red/20">RECUSAR</button><button onClick={handleAcceptCall} className="clip-hud-sm flex-1 border border-cyber-green/30 bg-cyber-green/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-green transition-colors hover:bg-cyber-green/20">ACEITAR</button></div></motion.div></motion.div>)}</AnimatePresence>
       {activeCall && <Suspense fallback={null}><CallScreen roomId={roomId} roomCode={roomCode} myId={participantId} myNickname={nickname} peerId={activeCall.peerId} peerNickname={activeCall.peerNickname} withVideo={activeCall.withVideo} isInitiator={activeCall.isInitiator} onEnd={handleEndCall} /></Suspense>}
       {activeGroupCall && <Suspense fallback={null}><GroupCallScreen roomId={roomId} myId={participantId} myNickname={nickname} withVideo={activeGroupCall.withVideo} onEnd={() => setActiveGroupCall(null)} /></Suspense>}
-      {groupCallInvite && !activeGroupCall && (<motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="absolute left-1/2 top-16 z-40 flex -translate-x-1/2 items-center gap-3 clip-hud-sm border border-cyber-green/40 bg-cyber-bg/95 px-4 py-2 backdrop-blur"><span className="font-mono text-[10px] tracking-widest text-cyber-green">CHAMADA EM GRUPO ATIVA</span><button onClick={() => { setActiveGroupCall({ withVideo: groupCallInvite.withVideo }); setGroupCallInvite(null); }} className="clip-hud-sm border border-cyber-green/50 bg-cyber-green/10 px-3 py-1 font-mono text-[10px] tracking-widest text-cyber-green hover:bg-cyber-green/20">ENTRAR</button><button onClick={() => setGroupCallInvite(null)} className="text-cyber-text-dim hover:text-cyber-red"><X size={12} /></button></motion.div>)}
+      {groupCallInvite && !activeGroupCall && (<motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="absolute left-1/2 top-16 z-40 flex -translate-x-1/2 items-center gap-3 clip-hud-sm border border-cyber-green/40 bg-cyber-bg/95 px-4 py-2 backdrop-blur"><span className="font-mono text-[11px] tracking-widest text-cyber-green">CHAMADA EM GRUPO ATIVA</span><button onClick={() => { setActiveGroupCall({ withVideo: groupCallInvite.withVideo }); setGroupCallInvite(null); }} className="clip-hud-sm border border-cyber-green/50 bg-cyber-green/10 px-3 py-1 font-mono text-[11px] tracking-widest text-cyber-green hover:bg-cyber-green/20">ENTRAR</button><button onClick={() => setGroupCallInvite(null)} className="text-cyber-text-dim hover:text-cyber-red"><X size={12} /></button></motion.div>)}
       
       <AnimatePresence>{showLeaveConfirm && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={() => setShowLeaveConfirm(false)}><motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} onClick={(e) => e.stopPropagation()} className="glass clip-hud mx-6 max-w-sm border-cyber-red/30 p-6 text-center"><AlertTriangle size={32} className="mx-auto mb-4 text-cyber-red glow-red" /><p className="mb-2 font-mono text-sm text-cyber-red">MENSAGENS NÃO DECODIFICADAS</p><p className="mb-6 font-mono text-xs text-cyber-text-dim">SERÃO PERDIDAS PERMANENTEMENTE — CONFIRMAR SAÍDA?</p><div className="flex gap-3"><button onClick={() => setShowLeaveConfirm(false)} className="clip-hud-sm flex-1 border border-cyber-text-faint/30 px-4 py-3 font-mono text-xs tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-text">CANCELAR</button><button onClick={handleSairDefinitivamente} className="clip-hud-sm flex-1 border border-cyber-red/30 bg-cyber-red/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-red transition-colors hover:bg-cyber-red/20">CONFIRMAR</button></div></motion.div></motion.div>)}</AnimatePresence>
       
       <AnimatePresence>{showBurnSettings && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={() => setShowBurnSettings(false)}><motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} onClick={(e) => e.stopPropagation()} className="glass clip-hud mx-6 max-w-sm border-cyber-green/20 p-6"><div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2"><Settings size={16} className="text-cyber-green" /><span className="font-mono text-sm tracking-widest text-cyber-green">AUTODESTRUIÇÃO</span></div><button onClick={() => setShowBurnSettings(false)} className="text-cyber-text-dim transition-colors hover:text-cyber-red"><X size={16} /></button></div><div className="space-y-2">{BURN_OPTIONS.map((opt) => (<button key={opt.value} onClick={() => setBurnConfig(createBurnConfig(opt.value))} className={`clip-hud-sm flex w-full items-center justify-between px-4 py-3 font-mono text-xs tracking-widest transition-colors ${burnConfig.mode === opt.value ? 'border border-cyber-green/40 bg-cyber-green/10 text-cyber-green' : 'border border-cyber-border text-cyber-text-dim hover:text-cyber-text'}`}>{opt.label}{burnConfig.mode === opt.value && <span className="text-cyber-green">●</span>}</button>))}<div className={`clip-hud-sm border px-4 py-3 ${burnConfig.mode === 'custom' ? 'border-cyber-cyan/40 bg-cyber-cyan/10' : 'border-cyber-border'}`}><button onClick={() => setBurnConfig(createBurnConfig('custom', 30))} className={`flex w-full items-center justify-between font-mono text-xs tracking-widest transition-colors ${burnConfig.mode === 'custom' ? 'text-cyber-cyan' : 'text-cyber-text-dim hover:text-cyber-text'}`}>PERSONALIZADO{burnConfig.mode === 'custom' && <span className="text-cyber-cyan">●</span>}</button>{burnConfig.mode === 'custom' && (<div className="mt-3 flex gap-2"><input type="number" value={customBurnValue} onChange={(e) => setCustomBurnValue(e.target.value)} placeholder="30" min="1" className="w-20 bg-transparent font-mono text-sm text-cyber-cyan placeholder-cyber-text-faint focus:outline-none" /><select value={customBurnUnit} onChange={(e) => setCustomBurnUnit(e.target.value as any)} className="bg-transparent font-mono text-xs text-cyber-cyan focus:outline-none"><option value="seconds" className="bg-cyber-panel">SEG</option><option value="minutes" className="bg-cyber-panel">MIN</option><option value="hours" className="bg-cyber-panel">HORAS</option></select></div>)}</div></div><button onClick={handleSaveBurnConfig} className="clip-hud-sm mt-4 w-full border border-cyber-green/30 bg-cyber-green/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-green transition-colors hover:bg-cyber-green/20">APLICAR</button></motion.div></motion.div>)}</AnimatePresence>
       
-      <AnimatePresence>{showBgSettings && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={() => { setShowBgSettings(false); setBgStep('menu'); setPendingBgBlob(null); }}><motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} onClick={(e) => e.stopPropagation()} className="glass clip-hud mx-6 w-full max-w-sm border-cyber-cyan/20 p-6"><div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2"><ImageIcon size={16} className="text-cyber-cyan" /><span className="font-mono text-sm tracking-widest text-cyber-cyan">FUNDO DE TELA</span></div><button onClick={() => { setShowBgSettings(false); setBgStep('menu'); setPendingBgBlob(null); }} className="text-cyber-text-dim transition-colors hover:text-cyber-red"><X size={16} /></button></div>{bgStep === 'menu' && (<div className="space-y-2"><button onClick={() => setBgStep('upload')} className="clip-hud-sm flex w-full items-center justify-center gap-2 border border-cyber-cyan/30 bg-cyber-cyan/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-cyan transition-colors hover:bg-cyber-cyan/20"><ImageIcon size={14} />{bgUrl ? 'TROCAR IMAGEM' : 'DEFINIR IMAGEM'}</button>{bgUrl && (<><button onClick={() => clearBackground('room')} disabled={bgSaving} className="clip-hud-sm flex w-full items-center justify-center gap-2 border border-cyber-border px-4 py-3 font-mono text-xs tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-red disabled:opacity-40">REMOVER DESTA SALA</button>{userId && <button onClick={() => clearBackground('global')} disabled={bgSaving} className="clip-hud-sm flex w-full items-center justify-center gap-2 border border-cyber-border px-4 py-3 font-mono text-xs tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-red disabled:opacity-40">REMOVER PADRÃO GLOBAL</button>}</>)}{!userId && <p className="pt-2 text-center font-mono text-[10px] tracking-widest text-cyber-text-faint">SEM CONTA: FUNDO VALE SÓ PARA ESTA SESSÃO</p>}</div>)}{bgStep === 'upload' && <ImageUploader onSend={(blob) => { setPendingBgBlob(blob); setBgStep('mode'); }} onCancel={() => setBgStep('menu')} />}{bgStep === 'mode' && pendingBgBlob && (<div className="space-y-3"><p className="font-mono text-[10px] tracking-widest text-cyber-text-dim">ESCOLHA O ESTILO</p>{([{ mode: 'default' as BackgroundMode, label: 'PADRÃO', desc: 'Imagem original, sem nenhum efeito' }, { mode: 'parallax' as BackgroundMode, label: 'PARALLAX REATIVO', desc: 'Move com giroscópio/mouse' }, { mode: 'reactive' as BackgroundMode, label: 'FUNDO VIVO', desc: 'Pulsa a cada mensagem' }]).map((opt) => (<button key={opt.mode} onClick={() => setPendingBgMode(opt.mode)} className={`clip-hud-sm flex w-full flex-col items-start gap-0.5 px-4 py-3 text-left font-mono transition-colors ${pendingBgMode === opt.mode ? 'border border-cyber-cyan/40 bg-cyber-cyan/10 text-cyber-cyan' : 'border border-cyber-border text-cyber-text-dim hover:text-cyber-text'}`}><span className="text-xs tracking-widest">{opt.label}</span><span className="text-[10px] text-cyber-text-faint">{opt.desc}</span></button>))}<button onClick={() => setBgStep('scope')} className="clip-hud-sm mt-2 w-full border border-cyber-cyan/30 bg-cyber-cyan/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-cyan transition-colors hover:bg-cyber-cyan/20">CONTINUAR</button></div>)}{bgStep === 'scope' && pendingBgBlob && (<div className="space-y-2"><p className="font-mono text-[10px] tracking-widest text-cyber-text-dim">APLICAR ONDE?</p><button onClick={() => saveBackground(pendingBgBlob, pendingBgMode, 'room')} disabled={bgSaving} className="clip-hud-sm flex w-full items-center justify-center gap-2 border border-cyber-cyan/30 bg-cyber-cyan/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-cyan transition-colors hover:bg-cyber-cyan/20 disabled:opacity-40">SÓ NESTA SALA</button>{userId && <button onClick={() => saveBackground(pendingBgBlob, pendingBgMode, 'global')} disabled={bgSaving} className="clip-hud-sm flex w-full items-center justify-center gap-2 border border-cyber-green/30 bg-cyber-green/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-green transition-colors hover:bg-cyber-green/20 disabled:opacity-40">TODAS AS SALAS (PADRÃO)</button>}{bgSaving && <p className="text-center font-mono text-[10px] text-cyber-text-faint">SALVANDO...</p>}</div>)}</motion.div></motion.div>)}</AnimatePresence>
+      <AnimatePresence>{showBgSettings && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={() => { setShowBgSettings(false); setBgStep('menu'); setPendingBgBlob(null); }}><motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} onClick={(e) => e.stopPropagation()} className="glass clip-hud mx-6 w-full max-w-sm border-cyber-cyan/20 p-6"><div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2"><ImageIcon size={16} className="text-cyber-cyan" /><span className="font-mono text-sm tracking-widest text-cyber-cyan">FUNDO DA CONVERSA</span></div><button onClick={() => { setShowBgSettings(false); setBgStep('menu'); setPendingBgBlob(null); }} className="text-cyber-text-dim transition-colors hover:text-cyber-red"><X size={16} /></button></div>{bgStep === 'menu' && (<div className="space-y-2"><button onClick={() => setBgStep('upload')} className="clip-hud-sm flex w-full items-center justify-center gap-2 border border-cyber-cyan/30 bg-cyber-cyan/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-cyan transition-colors hover:bg-cyber-cyan/20"><ImageIcon size={14} />{bgUrl ? 'TROCAR IMAGEM' : 'DEFINIR IMAGEM'}</button>{bgUrl && (<><button onClick={() => clearBackground('room')} disabled={bgSaving} className="clip-hud-sm flex w-full items-center justify-center gap-2 border border-cyber-border px-4 py-3 font-mono text-xs tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-red disabled:opacity-40">REMOVER DESTA SALA</button>{userId && <button onClick={() => clearBackground('global')} disabled={bgSaving} className="clip-hud-sm flex w-full items-center justify-center gap-2 border border-cyber-border px-4 py-3 font-mono text-xs tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-red disabled:opacity-40">REMOVER PADRÃO GLOBAL</button>}</>)}{!userId && <p className="pt-2 text-center font-mono text-[10px] tracking-widest text-cyber-text-faint">SEM CONTA: FUNDO VALE SÓ PARA ESTA SESSÃO</p>}</div>)}{bgStep === 'upload' && <ImageUploader onSend={(blob) => { setPendingBgBlob(blob); setBgStep('mode'); }} onCancel={() => setBgStep('menu')} />}{bgStep === 'mode' && pendingBgBlob && (<div className="space-y-3"><p className="font-mono text-[10px] tracking-widest text-cyber-text-dim">ESCOLHA O ESTILO</p>{([{ mode: 'default' as BackgroundMode, label: 'PADRÃO', desc: 'Imagem original, sem nenhum efeito' }, { mode: 'parallax' as BackgroundMode, label: 'PARALLAX REATIVO', desc: 'Move com giroscópio/mouse' }, { mode: 'reactive' as BackgroundMode, label: 'FUNDO VIVO', desc: 'Pulsa a cada mensagem' }]).map((opt) => (<button key={opt.mode} onClick={() => setPendingBgMode(opt.mode)} className={`clip-hud-sm flex w-full flex-col items-start gap-0.5 px-4 py-3 text-left font-mono transition-colors ${pendingBgMode === opt.mode ? 'border border-cyber-cyan/40 bg-cyber-cyan/10 text-cyber-cyan' : 'border border-cyber-border text-cyber-text-dim hover:text-cyber-text'}`}><span className="text-xs tracking-widest">{opt.label}</span><span className="text-[10px] text-cyber-text-faint">{opt.desc}</span></button>))}<button onClick={() => setBgStep('scope')} className="clip-hud-sm mt-2 w-full border border-cyber-cyan/30 bg-cyber-cyan/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-cyan transition-colors hover:bg-cyber-cyan/20">CONTINUAR</button></div>)}{bgStep === 'scope' && pendingBgBlob && (<div className="space-y-2"><p className="font-mono text-[10px] tracking-widest text-cyber-text-dim">APLICAR ONDE?</p><button onClick={() => saveBackground(pendingBgBlob, pendingBgMode, 'room')} disabled={bgSaving} className="clip-hud-sm flex w-full items-center justify-center gap-2 border border-cyber-cyan/30 bg-cyber-cyan/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-cyan transition-colors hover:bg-cyber-cyan/20 disabled:opacity-40">SÓ NESTA SALA</button>{userId && <button onClick={() => saveBackground(pendingBgBlob, pendingBgMode, 'global')} disabled={bgSaving} className="clip-hud-sm flex w-full items-center justify-center gap-2 border border-cyber-green/30 bg-cyber-green/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-green transition-colors hover:bg-cyber-green/20 disabled:opacity-40">TODAS AS SALAS (PADRÃO)</button>}{bgSaving && <p className="text-center font-mono text-[10px] text-cyber-text-faint">SALVANDO...</p>}</div>)}</motion.div></motion.div>)}</AnimatePresence>
       
       <AnimatePresence>{showPaste && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onClick={() => setShowPaste(false)}><motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }} onClick={(e) => e.stopPropagation()} className="glass clip-hud flex h-[80vh] w-full max-w-lg flex-col border-cyber-magenta/20 p-4"><div className="mb-3 flex items-center justify-between"><div className="flex items-center gap-2"><FileText size={16} className="text-cyber-magenta" /><span className="font-mono text-sm tracking-widest text-cyber-magenta">CIPHERPASTE</span>{pasteSaving && <span className="font-mono text-[9px] text-cyber-text-faint">SALVANDO...</span>}</div><button onClick={() => setShowPaste(false)} className="text-cyber-text-dim hover:text-cyber-red"><X size={16} /></button></div><p className="mb-2 font-mono text-[9px] leading-relaxed text-cyber-text-faint">BLOCO DE NOTAS CIFRADO DA SALA — TODOS AQUI VEEM E EDITAM. SOME QUANDO A SALA FOR APAGADA.</p><textarea value={pasteContent} onChange={(e) => handlePasteChange(e.target.value)} onFocus={() => { pasteTextareaFocusedRef.current = true; }} onBlur={() => { pasteTextareaFocusedRef.current = false; }} placeholder="Cole código, texto, notas..." className="flex-1 resize-none border border-cyber-border bg-transparent px-3 py-2 font-mono text-xs text-cyber-text placeholder:text-cyber-text-faint focus:border-cyber-magenta/50 focus:outline-none" /></motion.div></motion.div>)}</AnimatePresence>
       

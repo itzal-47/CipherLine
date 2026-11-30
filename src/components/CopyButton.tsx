@@ -4,9 +4,10 @@ interface CopyButtonProps {
   text: string;
   label?: string;
   className?: string;
+  labelClassName?: string;
 }
 
-export function CopyButton({ text, label = 'COPIAR', className = '' }: CopyButtonProps) {
+export function CopyButton({ text, label = 'COPIAR', className = '', labelClassName = '' }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -42,7 +43,7 @@ export function CopyButton({ text, label = 'COPIAR', className = '' }: CopyButto
       {copied ? (
         <span className="text-cyber-cyan glow-cyan">COPIADO</span>
       ) : (
-        <span className="text-cyber-green-dim hover:text-cyber-green">{label}</span>
+        <span className={`text-cyber-green-dim hover:text-cyber-green ${labelClassName}`}>{label}</span>
       )}
     </button>
   );
