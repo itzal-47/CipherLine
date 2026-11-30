@@ -1,23 +1,32 @@
-import { useState } from 'react';
-import { motion } from 'framer-motion';
-import { X, Clock } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Clock } from 'lucide-react';
+import { ModalShell } from '@/components/ui/ModalShell';
 
 interface CapsuleComposerProps {
+  open: boolean;
   onCancel: () => void;
   onSend: (text: string, unlockAt: Date) => void;
 }
 
 const PRESETS: { label: string; ms: number }[] = [
-  { label: '1 HORA', ms: 60 * 60 * 1000 },
-  { label: '24 HORAS', ms: 24 * 60 * 60 * 1000 },
-  { label: '7 DIAS', ms: 7 * 24 * 60 * 60 * 1000 },
-  { label: '30 DIAS', ms: 30 * 24 * 60 * 60 * 1000 },
+  { label: '1 hora', ms: 60 * 60 * 1000 },
+  { label: '24 horas', ms: 24 * 60 * 60 * 1000 },
+  { label: '7 dias', ms: 7 * 24 * 60 * 60 * 1000 },
+  { label: '30 dias', ms: 30 * 24 * 60 * 60 * 1000 },
 ];
 
-export function CapsuleComposer({ onCancel, onSend }: CapsuleComposerProps) {
+export function CapsuleComposer({ open, onCancel, onSend }: CapsuleComposerProps) {
   const [text, setText] = useState('');
   const [selectedMs, setSelectedMs] = useState<number | null>(24 * 60 * 60 * 1000);
   const [customDate, setCustomDate] = useState('');
+  const messageRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (open) return;
+    setText('');
+    setSelectedMs(24 * 60 * 60 * 1000);
+    setCustomDate('');
+  }, [open]);
 
   const getUnlockAt = (): Date | null => {
     if (selectedMs) return new Date(Date.now() + selectedMs);
@@ -31,74 +40,53 @@ export function CapsuleComposer({ onCancel, onSend }: CapsuleComposerProps) {
   const unlockAt = getUnlockAt();
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-      onClick={onCancel}
+    <ModalShell
+      open={open}
+      onClose={onCancel}
+      title="Cápsula do tempo"
+      icon={<Clock size={20} aria-hidden="true" />}
+      size="sm"
+      initialFocusRef={messageRef}
+      footer={<button type="button" onClick={() => unlockAt && text.trim() && onSend(text.trim(), unlockAt)} disabled={!text.trim() || !unlockAt} className="ds-btn-primary w-full disabled:opacity-30">Fechar a cápsula</button>}
     >
-      <motion.div
-        initial={{ scale: 0.95, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.95, opacity: 0 }}
-        onClick={(e) => e.stopPropagation()}
-        className="glass clip-hud w-full max-w-sm border-cyber-amber/20 p-5"
-      >
-        <div className="mb-4 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Clock size={16} className="text-cyber-amber" />
-            <span className="font-mono text-sm tracking-widest text-cyber-amber">CÁPSULA DO TEMPO</span>
-          </div>
-          <button onClick={onCancel} className="text-cyber-text-dim hover:text-cyber-red">
-            <X size={16} />
-          </button>
-        </div>
-
-        <p className="mb-3 font-mono text-[9px] leading-relaxed text-cyber-text-faint">
-          A MENSAGEM FICA MATEMATICAMENTE TRANCADA ATÉ O PRAZO — NEM VOCÊ, NEM NINGUÉM, CONSEGUE ABRIR ANTES (GARANTIA CRIPTOGRÁFICA VIA REDE DRAND, NÃO REGRA DE APP).
-        </p>
-
+      <div className="space-y-4">
+        <p className="font-sans text-[13px] leading-relaxed text-cyber-text-dim">A mensagem fica trancada até ao prazo. Ninguém a consegue abrir antes, nem tu: é uma garantia criptográfica da rede drand, não uma regra da app.</p>
         <textarea
+          ref={messageRef}
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={4}
-          placeholder="O que a cápsula vai guardar..."
-          className="mb-3 w-full resize-none border border-cyber-border bg-transparent px-3 py-2 font-mono text-xs text-cyber-text placeholder:text-cyber-text-faint focus:border-cyber-amber/50 focus:outline-none"
+          placeholder="O que vai a cápsula guardar…"
+          className="ds-field h-auto min-h-28 w-full resize-none px-3 py-2 font-sans text-base leading-relaxed text-cyber-text placeholder:text-cyber-text-faint focus:border-cyber-amber/50 focus:outline-none"
         />
-
-        <p className="mb-2 font-mono text-[10px] tracking-widest text-cyber-text-dim">ABRE EM</p>
-        <div className="mb-3 grid grid-cols-2 gap-2">
-          {PRESETS.map((p) => (
-            <button
-              key={p.label}
-              onClick={() => { setSelectedMs(p.ms); setCustomDate(''); }}
-              className={`clip-hud-sm px-3 py-2 font-mono text-[10px] tracking-widest transition-colors ${
-                selectedMs === p.ms
-                  ? 'border border-cyber-amber/40 bg-cyber-amber/10 text-cyber-amber'
-                  : 'border border-cyber-border text-cyber-text-dim hover:text-cyber-text'
-              }`}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-        <input
-          type="datetime-local"
-          value={customDate}
-          onChange={(e) => { setCustomDate(e.target.value); setSelectedMs(null); }}
-          min={new Date(Date.now() + 60000).toISOString().slice(0, 16)}
-          className="mb-4 w-full border border-cyber-border bg-transparent px-3 py-2 font-mono text-xs text-cyber-text focus:border-cyber-amber/50 focus:outline-none"
-        />
-
-        <button
-          onClick={() => unlockAt && text.trim() && onSend(text.trim(), unlockAt)}
-          disabled={!text.trim() || !unlockAt}
-          className="clip-hud-sm w-full border border-cyber-amber/30 bg-cyber-amber/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-amber transition-colors hover:bg-cyber-amber/20 disabled:opacity-30"
-        >
-          TRANCAR CÁPSULA
-        </button>
-      </motion.div>
-    </motion.div>
+        <section className="space-y-2">
+          <h3 className="font-sans text-[13px] text-cyber-text-dim">Abre em</h3>
+          <div role="radiogroup" aria-label="Prazo da cápsula" className="grid grid-cols-2 gap-2">
+            {PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                role="radio"
+                aria-checked={selectedMs === preset.ms}
+                onClick={() => { setSelectedMs(preset.ms); setCustomDate(''); }}
+                className={`min-h-11 rounded border px-3 font-sans text-[15px] ${selectedMs === preset.ms ? 'border-cyber-amber/40 bg-cyber-amber/10 text-cyber-amber' : 'border-cyber-border text-cyber-text-dim'}`}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+          <label htmlFor="capsule-custom-date" className="block font-sans text-[13px] text-cyber-text-dim">Ou escolhe uma data</label>
+          <input
+            id="capsule-custom-date"
+            type="datetime-local"
+            value={customDate}
+            onChange={(e) => { setCustomDate(e.target.value); setSelectedMs(null); }}
+            min={new Date(Date.now() + 60000).toISOString().slice(0, 16)}
+            className="ds-field h-auto min-h-11 w-full px-3 py-2 font-sans text-base text-cyber-text focus:border-cyber-amber/50 focus:outline-none"
+          />
+          {unlockAt && <p className="font-sans text-[13px] leading-relaxed text-cyber-text-dim">A cápsula abre a {new Intl.DateTimeFormat('pt-PT', { dateStyle: 'medium', timeStyle: 'short' }).format(unlockAt)}.</p>}
+        </section>
+      </div>
+    </ModalShell>
   );
 }

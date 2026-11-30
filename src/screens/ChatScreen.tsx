@@ -1123,7 +1123,7 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
           </>}
           {!userId && <p className="pt-2 font-sans text-[13px] leading-relaxed text-cyber-text-dim">Sem conta: o fundo vale só para esta sessão.</p>}
         </div>}
-        {bgStep === 'upload' && <ImageUploader onSend={(blob) => { setPendingBgBlob(blob); setBgStep('mode'); }} onCancel={() => setBgStep('menu')} />}
+        {bgStep === 'upload' && <ImageUploader embedded onSend={(blob) => { setPendingBgBlob(blob); setBgStep('mode'); }} onCancel={() => setBgStep('menu')} />}
         {bgStep === 'mode' && pendingBgBlob && <div className="space-y-3">
           <p className="font-sans text-sm text-cyber-text-dim">Escolhe o estilo</p>
           <div role="radiogroup" aria-label="Estilo do fundo" className="space-y-2">
@@ -1148,11 +1148,12 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
         open={showPaste}
         onClose={() => setShowPaste(false)}
         title="CipherPaste"
-        icon={<span className="flex items-center gap-2"><FileText size={20} aria-hidden="true" />{pasteSaving && <span aria-live="polite" className="font-sans text-[13px] text-cyber-text-dim">A guardar…</span>}</span>}
+        icon={<FileText size={20} aria-hidden="true" />}
         size="md"
         initialFocusRef={pasteTextareaRef}
       >
         <p className="mb-3 font-sans text-[13px] leading-relaxed text-cyber-text-dim">Bloco de notas cifrado da sala. Todos aqui veem e editam. Desaparece quando a sala for apagada.</p>
+        <p aria-live="polite" className="mb-2 min-h-5 font-sans text-[13px] text-cyber-text-dim">{pasteSaving ? 'A guardar…' : 'Guardado'}</p>
         <textarea
           ref={pasteTextareaRef}
           value={pasteContent}
@@ -1160,10 +1161,10 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
           onFocus={() => { pasteTextareaFocusedRef.current = true; }}
           onBlur={() => { pasteTextareaFocusedRef.current = false; }}
           placeholder="Cola código, texto, notas…"
-          className="ds-field h-[min(55dvh,420px)] w-full resize-none px-3 py-2 font-sans text-[15px] leading-relaxed text-cyber-text placeholder:text-cyber-text-faint focus:border-cyber-magenta/50 focus:outline-none"
+          className="ds-field h-[min(55dvh,420px)] w-full resize-none px-3 py-2 font-mono text-[14px] leading-relaxed text-cyber-text placeholder:text-cyber-text-faint focus:border-cyber-magenta/50 focus:outline-none"
         />
       </ModalShell>
-      <AnimatePresence>{showCapsuleComposer && <CapsuleComposer onCancel={() => setShowCapsuleComposer(false)} onSend={handleSendCapsule} />}</AnimatePresence>
+      <CapsuleComposer open={showCapsuleComposer} onCancel={() => setShowCapsuleComposer(false)} onSend={handleSendCapsule} />
       
       <ModalShell
         open={showChannelSettings}
@@ -1229,7 +1230,7 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
       </ModalShell>
 
       <ModalShell open={showAvatarUploader} onClose={() => setShowAvatarUploader(false)} title="Avatar da sala" icon={<Camera size={20} aria-hidden="true" />} size="sm">
-        <ImageUploader onSend={handleUploadAvatar} onCancel={() => setShowAvatarUploader(false)} />
+        <ImageUploader embedded onSend={handleUploadAvatar} onCancel={() => setShowAvatarUploader(false)} />
       </ModalShell>
 
       <ModalShell open={showParticipantPanel} onClose={() => setShowParticipantPanel(false)} title={`Participantes · ${totalParticipants}`} icon={<Users size={20} aria-hidden="true" />} size="sm" initialFocusRef={participantFirstRef}>
