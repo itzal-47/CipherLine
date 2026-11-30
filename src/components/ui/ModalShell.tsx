@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { X } from 'lucide-react';
@@ -15,14 +15,30 @@ export function ModalShell({ open, onClose, title, icon, tone = 'default', child
   const openerRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   const reduceMotion = useReducedMotion();
+  const [isDesktop, setIsDesktop] = useState(() => window.matchMedia('(min-width: 640px)').matches);
   onCloseRef.current = onClose;
-  if (!open && document.activeElement instanceof HTMLElement) openerRef.current = document.activeElement;
+
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 640px)');
+    const update = () => setIsDesktop(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    return () => {
+      if (openerRef.current?.isConnected) openerRef.current.focus();
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     const panel = panelRef.current;
-    const focusables = panel?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])');
-    (initialFocusRef?.current || focusables?.[0] || panel)?.focus();
+    const bodyFocusables = Array.from(panel?.querySelectorAll<HTMLElement>('.ds-modal-body button:not([disabled]), .ds-modal-body input:not([disabled]), .ds-modal-body select:not([disabled]), .ds-modal-body textarea:not([disabled]), .ds-modal-body a[href], footer button:not([disabled]), footer input:not([disabled]), footer select:not([disabled]), footer textarea:not([disabled]), footer a[href]') ?? []);
+    (initialFocusRef?.current || bodyFocusables[0] || panel)?.focus();
     const keydown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && dismissible) { event.preventDefault(); onCloseRef.current(); return; }
       if (event.key !== 'Tab' || !panelRef.current) return;
@@ -33,16 +49,20 @@ export function ModalShell({ open, onClose, title, icon, tone = 'default', child
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     };
     window.addEventListener('keydown', keydown);
-    return () => { window.removeEventListener('keydown', keydown); openerRef.current?.focus(); };
-  }, [open, dismissible, initialFocusRef]);
+    return () => window.removeEventListener('keydown', keydown);
+  }, [open, dismissible]);
 
   const toneClass = tone === 'danger' ? 'text-cyber-red' : tone === 'ai' ? 'text-cyber-magenta' : 'text-cyber-green';
+  const enter = reduceMotion ? false : isDesktop ? { opacity: 0, scale: 0.97 } : { y: '100%', opacity: 0 };
+  const exit = reduceMotion ? undefined : isDesktop ? { opacity: 0, scale: 0.97 } : { y: '100%', opacity: 0 };
   return createPortal(<AnimatePresence>{open && <>
     {dismissible && <button type="button" aria-label="Fechar" onClick={onClose} className="ds-menu-backdrop fixed inset-0 z-[1100]" />}
-    <motion.section ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} initial={reduceMotion ? false : { y: '100%', opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={reduceMotion ? undefined : { y: '100%', opacity: 0 }} transition={{ duration: reduceMotion ? 0 : 0.2 }} className={`ds-menu ds-modal-tone-${tone} fixed inset-x-0 bottom-0 z-[1101] flex max-h-[90dvh] flex-col rounded-t-xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-md ${size === 'md' ? 'sm:max-w-md' : 'sm:max-w-sm'} sm:bottom-auto`}>
-      <header className="flex shrink-0 items-center justify-between border-b border-cyber-border px-4 py-3"><div className="flex items-center gap-2">{icon && <span className={toneClass}>{icon}</span>}<h2 id={titleId} className="font-sans text-base font-semibold text-cyber-text">{title}</h2></div><button type="button" aria-label="Fechar" onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded text-cyber-text-dim hover:bg-cyber-panel"><X size={20} aria-hidden="true" /></button></header>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">{children}</div>
+    <div className="pointer-events-none fixed inset-0 z-[1101] flex items-end justify-center sm:items-center sm:p-4">
+    <motion.section ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} initial={enter} animate={{ y: 0, opacity: 1, scale: 1 }} exit={exit} transition={{ duration: reduceMotion ? 0 : 0.2 }} className={`ds-surface ds-modal-tone-${tone} pointer-events-auto flex w-full max-h-[90dvh] flex-col rounded-t-xl sm:rounded-md ${size === 'md' ? 'sm:max-w-md' : 'sm:max-w-sm'}`}>
+      <header className="flex shrink-0 items-center justify-between border-b border-cyber-border px-4 py-3"><div className="flex items-center gap-2">{icon && <span className={toneClass}>{icon}</span>}<h2 id={titleId} className="font-sans text-base font-semibold text-cyber-text">{title}</h2></div><button type="button" aria-label="Fechar" onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded text-cyber-text-dim hover:bg-cyber-panel focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green"><X size={20} aria-hidden="true" /></button></header>
+      <div className="ds-modal-body min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">{children}</div>
       {footer && <footer className="shrink-0 border-t border-cyber-border p-4 pb-[calc(16px+env(safe-area-inset-bottom))]">{footer}</footer>}
     </motion.section>
+    </div>
   </>}</AnimatePresence>, document.body);
 }

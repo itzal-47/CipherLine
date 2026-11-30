@@ -371,6 +371,13 @@ body {
     overscroll-behavior: contain;
   }
 
+  .ds-surface {
+    border: 1px solid rgb(var(--cyber-border));
+    background: rgb(var(--cyber-panel-2) / 0.96);
+    color: rgb(var(--cyber-text));
+    box-shadow: 0 18px 40px rgb(var(--cyber-bg) / 0.4);
+  }
+
   .ds-menu-backdrop {
     background-color: rgb(var(--cyber-bg) / 0.55);
   }
