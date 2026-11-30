@@ -274,6 +274,50 @@ body {
     color: rgb(var(--cyber-green));
   }
 
+  .ds-btn-danger {
+    display: inline-flex;
+    min-height: 54px;
+    align-items: center;
+    justify-content: center;
+    padding: 0 16px;
+    border: 1px solid rgb(var(--cyber-red) / 0.45);
+    border-radius: 6px;
+    background: rgb(var(--cyber-red) / 0.1);
+    color: rgb(var(--cyber-red));
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 15px;
+    font-weight: 500;
+  }
+
+  .ds-btn-ghost {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 0;
+    background: transparent;
+    color: rgb(var(--cyber-green));
+    font-family: 'Inter', system-ui, sans-serif;
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  .ds-modal-tone-danger .ds-btn-primary {
+    background: rgb(var(--cyber-red));
+    color: rgb(4 20 13);
+  }
+
+  .ds-modal-tone-ai .ds-btn-primary {
+    background: rgb(var(--cyber-magenta));
+    color: rgb(4 20 13);
+  }
+
+  :root[data-mode='light'] .ds-modal-tone-danger .ds-btn-primary,
+  :root[data-mode='light'] .ds-modal-tone-ai .ds-btn-primary {
+    color: #ffffff;
+  }
+
   .ds-tab,
   .ds-tab-on {
     min-height: 44px;
