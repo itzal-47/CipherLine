@@ -1293,9 +1293,7 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
           <p className="mt-4 font-sans text-[13px] text-cyber-text-dim">Introduz o PIN de 4 dígitos</p>
         </div>
       )}
-      {showInvite && cryptoVersion === 2 && roomSecret && (
-        <InviteSheet roomCode={roomCode} secret={roomSecret} onClose={() => setShowInvite(false)} />
-      )}
+      <InviteSheet open={showInvite && cryptoVersion === 2 && !!roomSecret} roomCode={roomCode} secret={roomSecret ?? ''} onClose={() => setShowInvite(false)} />
     </div>
   );
 }

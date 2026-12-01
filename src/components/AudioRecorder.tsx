@@ -24,8 +24,10 @@ export function AudioRecorder({ onSend, onCancel }: AudioRecorderProps) {
   const rafRef = useRef<number | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const recordButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    recordButtonRef.current?.focus();
     return () => {
       stopRecording(true);
       if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -35,7 +37,7 @@ export function AudioRecorder({ onSend, onCancel }: AudioRecorderProps) {
   const startRecording = async () => {
     setError('');
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setError('GRAVAÇÃO DE ÁUDIO INDISPONÍVEL NESTE NAVEGADOR/CONEXÃO (REQUER HTTPS)');
+      setError('A gravação de áudio não está disponível neste navegador ou ligação (requer HTTPS).');
       return;
     }
 
@@ -86,10 +88,10 @@ export function AudioRecorder({ onSend, onCancel }: AudioRecorderProps) {
       timerRef.current = setInterval(() => setDuration((d) => d + 1), 1000);
     } catch (err) {
       const name = (err as Error)?.name;
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') setError('ACESSO AO MICROFONE NEGADO — VERIFIQUE AS PERMISSÕES DO NAVEGADOR');
-      else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') setError('NENHUM MICROFONE ENCONTRADO NESTE DISPOSITIVO');
-      else if (name === 'NotReadableError') setError('MICROFONE EM USO POR OUTRO APLICATIVO');
-      else setError('FALHA AO ACESSAR MICROFONE — TENTE NOVAMENTE');
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') setError('Acesso ao microfone recusado. Verifica as permissões do navegador.');
+      else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') setError('Não foi encontrado nenhum microfone neste dispositivo.');
+      else if (name === 'NotReadableError') setError('O microfone está a ser usado por outra aplicação.');
+      else setError('Não foi possível aceder ao microfone. Tenta novamente.');
     }
   };
 
@@ -118,7 +120,7 @@ export function AudioRecorder({ onSend, onCancel }: AudioRecorderProps) {
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('audio/')) { setError('FORMATO INVÁLIDO — SELECIONE UM ARQUIVO DE ÁUDIO'); return; }
+    if (!file.type.startsWith('audio/')) { setError('Formato inválido: escolhe um ficheiro de áudio.'); return; }
     const blob = new Blob([await file.arrayBuffer()], { type: file.type });
     const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
@@ -126,7 +128,7 @@ export function AudioRecorder({ onSend, onCancel }: AudioRecorderProps) {
       setPreviewBlob(blob); setPreviewUrl(url); setDuration(Math.ceil(audio.duration) || 0);
       setFileName(file.name); // GUARDA O NOME ORIGINAL DO FICHEIRO
     };
-    audio.onerror = () => { setError('FALHA AO CARREGAR ARQUIVO DE ÁUDIO'); URL.revokeObjectURL(url); };
+    audio.onerror = () => { setError('Não foi possível carregar o ficheiro de áudio.'); URL.revokeObjectURL(url); };
   };
 
   const formatTime = (s: number) => {
@@ -135,21 +137,21 @@ export function AudioRecorder({ onSend, onCancel }: AudioRecorderProps) {
   };
 
   return (
-    <div className="glass clip-hud-sm p-4">
-      {error && <div className="mb-3 font-mono text-xs text-cyber-red glow-red">{error}</div>}
+    <div className="ds-glass rounded-md p-3">
+      {error && <p role="alert" className="mb-3 font-sans text-[13px] text-cyber-red">{error}</p>}
 
       {isRecording && !previewUrl && (
         <div className="flex flex-col items-center gap-3">
           <div className="flex items-center gap-3">
             <motion.div animate={{ scale: [1, 1.3, 1] }} transition={{ duration: 1, repeat: Infinity }} className="h-3 w-3 rounded-full bg-cyber-red" />
-            <span className="font-mono text-sm text-cyber-red glow-red">GRAVANDO</span>
+            <span className="font-sans text-[15px] text-cyber-red">A gravar</span>
             <span className="font-mono text-sm text-cyber-text-dim">{formatTime(duration)}</span>
           </div>
           <div className="flex h-12 items-center gap-0.5">
             {waveform.map((h, i) => (<motion.div key={i} className="w-1 rounded-full bg-cyber-green" animate={{ height: `${Math.max(h * 48, 4)}px` }} transition={{ duration: 0.05 }} />))}
           </div>
-          <button onClick={() => stopRecording(false)} className="clip-hud-sm flex items-center gap-2 border border-cyber-red/30 bg-cyber-red/10 px-6 py-3 font-mono text-xs tracking-widest text-cyber-red transition-colors hover:bg-cyber-red/20">
-            <Square size={14} /> PARAR
+          <button type="button" onClick={() => stopRecording(false)} className="ds-btn-danger flex min-h-11 items-center gap-2 font-sans text-[15px]">
+            <Square size={18} aria-hidden="true" /> Parar
           </button>
         </div>
       )}
@@ -166,14 +168,14 @@ export function AudioRecorder({ onSend, onCancel }: AudioRecorderProps) {
           {/* NOVO: PREVIEW DE ÁUDIO VISÍVEL */}
           <audio src={previewUrl} controls className="w-full h-10 custom-audio-player" />
 
-          {fileName && <p className="font-mono text-[10px] text-cyber-cyan/60 truncate">FICHEIRO: {fileName}</p>}
+          {fileName && <p className="truncate font-sans text-[13px] text-cyber-text-dim">Ficheiro: {fileName}</p>}
 
           <div className="flex gap-3 mt-2">
-            <button onClick={handleDiscard} className="clip-hud-sm flex flex-1 items-center justify-center gap-2 border border-cyber-text-faint/30 px-4 py-3 font-mono text-xs tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-red">
-              <X size={14} /> DESCARTAR
+            <button type="button" onClick={handleDiscard} className="ds-btn-secondary flex min-h-11 flex-1 items-center justify-center gap-2 font-sans text-[15px]">
+              <X size={18} aria-hidden="true" /> Descartar
             </button>
-            <button onClick={handleSend} className="clip-hud-sm flex flex-1 items-center justify-center gap-2 border border-cyber-green/30 bg-cyber-green/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-green transition-colors hover:bg-cyber-green/20">
-              <Send size={14} /> ENVIAR
+            <button type="button" onClick={handleSend} className="ds-btn-primary flex min-h-11 flex-1 items-center justify-center gap-2 font-sans text-[15px]">
+              <Send size={18} aria-hidden="true" /> Enviar
             </button>
           </div>
         </div>
@@ -182,15 +184,15 @@ export function AudioRecorder({ onSend, onCancel }: AudioRecorderProps) {
       {!isRecording && !previewUrl && (
         <div className="flex flex-col items-center gap-3">
           <div className="flex gap-3">
-            <button onClick={startRecording} className="clip-hud-sm flex items-center gap-2 border border-cyber-green/30 bg-cyber-green/10 px-6 py-3 font-mono text-xs tracking-widest text-cyber-green transition-colors hover:bg-cyber-green/20">
-              <Mic size={14} /> GRAVAR ÁUDIO
+            <button ref={recordButtonRef} type="button" onClick={startRecording} className="ds-btn-primary flex min-h-11 items-center gap-2 px-4 font-sans text-[15px]">
+              <Mic size={18} aria-hidden="true" /> Gravar áudio
             </button>
-            <button onClick={() => fileInputRef.current?.click()} className="clip-hud-sm flex items-center gap-2 border border-cyber-cyan/30 bg-cyber-cyan/10 px-6 py-3 font-mono text-xs tracking-widest text-cyber-cyan transition-colors hover:bg-cyber-cyan/20">
-              <Upload size={14} /> ANEXAR
+            <button type="button" onClick={() => fileInputRef.current?.click()} className="ds-btn-secondary flex min-h-11 items-center gap-2 px-4 font-sans text-[15px]">
+              <Upload size={18} aria-hidden="true" /> Anexar ficheiro
             </button>
             <input ref={fileInputRef} type="file" accept="audio/*" onChange={handleFileSelect} className="hidden" />
           </div>
-          <button onClick={onCancel} className="font-mono text-[10px] tracking-widest text-cyber-text-faint transition-colors hover:text-cyber-red">CANCELAR</button>
+          <button type="button" onClick={onCancel} className="ds-btn-ghost w-full">Cancelar</button>
         </div>
       )}
     </div>
