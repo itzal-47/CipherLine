@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Search, Plus, LogOut, Hash, Lock, Archive, Pin, BellOff, MessageSquare, Settings as SettingsIcon, Trash2, Users, UserPlus, X, Check, Image as ImageIcon, Eye, EyeOff, Volume2, Sparkles, Mic, Square, ChevronLeft, ChevronRight, Zap, Copy } from 'lucide-react';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { Search, Plus, Hash, Lock, Archive, Pin, BellOff, MessageSquare, Trash2, Users, UserPlus, X, Check, Image as ImageIcon, Eye, EyeOff, Volume2, Sparkles, Mic, Square, ChevronLeft, ChevronRight, Zap, Copy, LayoutGrid } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { encryptText } from '@/lib/crypto';
 import { getImageUrl } from '@/lib/media';
@@ -10,6 +10,10 @@ import { createRoomCrypto } from '@/lib/roomCrypto';
 import { DECRYPT_FAILED, NO_KEY } from '@/lib/cryptoV2';
 import { getRoomSecret } from '@/lib/roomKeys';
 import { SECURE_READS } from '@/lib/flags';
+import { RoomActionMenu } from '@/components/dashboard/RoomActionMenu';
+import { useLongPress } from '@/lib/useLongPress';
+import { ModalShell } from '@/components/ui/ModalShell';
+import { SunSettingsIcon } from '@/components/ui/icons';
 
 interface DashboardScreenProps {
   profile: UserProfile;
@@ -18,6 +22,7 @@ interface DashboardScreenProps {
   onCreateChannel: () => void;
   onJoinByCode: (code: string) => void;
   onOpenSettings: () => void;
+  onOpenStories?: () => void;
 }
 
 type Tab = 'recentes' | 'publicos' | 'grupos' | 'privado' | 'amigos';
@@ -29,9 +34,12 @@ interface RoomPreview {
   isSystemRoom: boolean;
 }
 
-export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinByCode, onOpenSettings }: DashboardScreenProps) {
+export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinByCode, onOpenSettings, onOpenStories }: DashboardScreenProps) {
+  const reduceMotion = useReducedMotion();
   const [tab, setTab] = useState<Tab>('recentes');
   const [search, setSearch] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [rooms, setRooms] = useState<RoomMember[]>([]);
   const [publicRooms, setPublicRooms] = useState<PublicRoom[]>([]);
   const [previews, setPreviews] = useState<Map<string, RoomPreview>>(new Map());
@@ -45,6 +53,13 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
   const [dashboardBgUrl, setDashboardBgUrl] = useState<string | null>(null);
   const [dashBgMode, setDashBgMode] = useState<'default' | 'clean'>('default');
   const [copiedId, setCopiedId] = useState(false);
+  const [roomMenu, setRoomMenu] = useState<{ roomId: string; anchor: DOMRect } | null>(null);
+  const [confirmRoom, setConfirmRoom] = useState<{ id: string; kind: 'leave' | 'delete'; name: string } | null>(null);
+  const [confirmRoomError, setConfirmRoomError] = useState<string | null>(null);
+  const cancelRoomConfirmRef = useRef<HTMLButtonElement>(null);
+
+  const closeRoomMenu = useCallback(() => setRoomMenu(null), []);
+  const openRoomMenu = useCallback((roomId: string, anchor: DOMRect) => setRoomMenu({ roomId, anchor }), []);
 
   // --- AMIGOS E STORIES ---
   const [friends, setFriends] = useState<(Friend & { profile: UserProfile })[]>([]);
@@ -88,6 +103,10 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
   const [showAddFriend, setShowAddFriend] = useState(false);
   const [friendSearch, setFriendSearch] = useState('');
   const [searchResults, setSearchResults] = useState<UserProfile[]>([]);
+
+  useEffect(() => {
+    if (searchOpen || search) searchInputRef.current?.focus({ preventScroll: true });
+  }, [searchOpen, search]);
 
   // Refs usadas pelo canal realtime. O canal e' subscrito uma unica vez
   // (deps []), por isso nao pode depender de estado que muda. As refs sao
@@ -177,7 +196,7 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
   };
 
   const loadMembership = async () => {
-    const { data } = await supabase.from('room_members').select(`*, rooms!inner(id, code, name, is_public, topic, is_permanent, owner_id, avatar_path, is_system_room, crypto_version)`).eq('user_id', profile.id);
+    const { data } = await supabase.from('room_members').select(`*, rooms!inner(id, code, name, is_public, topic, is_permanent, expires_at, owner_id, avatar_path, is_system_room, crypto_version)`).eq('user_id', profile.id);
     if (data) {
       const active = (data as any[]).filter((r) => !r.is_archived);
       const archived = (data as any[]).filter((r) => r.is_archived);
@@ -444,14 +463,22 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
 
   const handleLeaveGroup = async (id: string) => {
     if (isSystemRoom(id)) return;
-    if (!window.confirm('Sair do grupo?')) return;
-    await supabase.from('room_members').delete().eq('room_id', id).eq('user_id', profile.id);
-    loadMembership();
+    const { error } = await supabase.from('room_members').delete().eq('room_id', id).eq('user_id', profile.id);
+    if (error) { setConfirmRoomError('Não foi possível sair da sala. Tenta novamente.'); return false; }
+    await loadMembership();
+    return true;
   };
   const handleDeleteRoom = async (id: string) => {
     if (isSystemRoom(id)) return;
-    if (!window.confirm('Eliminar grupo permanentemente?')) return;
-    try { await supabase.rpc('delete_room_secure', { p_room_id: id }); loadMembership(); } catch { alert('Apenas o criador pode eliminar.'); }
+    try {
+      const { error } = await supabase.rpc('delete_room_secure', { p_room_id: id });
+      if (error) { setConfirmRoomError('Não foi possível eliminar a sala. Só quem a criou a pode eliminar.'); return false; }
+      await loadMembership();
+      return true;
+    } catch {
+      setConfirmRoomError('Não foi possível eliminar a sala. Só quem a criou a pode eliminar.');
+      return false;
+    }
   };
   const handleJoinByCode = () => { if (joinCode.trim()) { onJoinByCode(joinCode.trim().toUpperCase()); setJoinCode(''); setShowJoinCode(false); } };
 
@@ -510,77 +537,90 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
       )}
 
       {/* HEADER */}
-      <div className="glass clip-hud-sm relative z-20 flex items-center justify-between px-4 py-3">
-        <div className="flex flex-col">
-          <span className="font-mono text-sm font-bold tracking-widest text-cyber-green glow-green">CIPHERLINE</span>
-          <button onClick={handleCopyId} className="flex items-center gap-1 mt-0.5 text-cyber-text-faint hover:text-cyber-cyan transition-colors">
-            <span className="font-mono text-[9px] tracking-widest">{profile.nickname}</span>
-            {copiedId ? <Check size={10} className="text-cyber-green" /> : <Copy size={10} />}
+      <header className="relative z-20 flex items-center justify-between border-b border-cyber-border bg-cyber-panel px-3 pb-2 pt-[calc(8px+env(safe-area-inset-top))]">
+        <div className="flex min-w-0 flex-col">
+          <div className="flex items-center gap-2">
+            <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 bg-cyber-green" style={{ clipPath: 'polygon(0 0,70% 0,100% 30%,100% 100%,30% 100%,0 70%)' }} />
+            <span className="font-mono text-[17px] font-medium leading-5 text-cyber-text">CipherLine</span>
+          </div>
+          <button type="button" onClick={handleCopyId} aria-label="Copiar o meu identificador" title="Copiar o meu identificador" className="flex min-h-11 min-w-[44px] items-center gap-2 text-left text-cyber-text-dim transition-colors hover:text-cyber-cyan focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
+            <span className="truncate font-mono text-xs">{profile.nickname}</span>
+            {copiedId ? <Check size={14} aria-hidden="true" className="shrink-0 text-cyber-green" /> : <Copy size={14} aria-hidden="true" className="shrink-0" />}
           </button>
         </div>
-        <div className="flex items-center gap-4">
-          <button onClick={toggleFocusMode} className={`transition-colors ${focusMode ? 'text-cyber-amber glow-amber' : 'text-cyber-text-dim hover:text-cyber-amber'}`} title="Focus Mode"><Zap size={16} /></button>
-          <button onClick={onOpenSettings} className="text-cyber-text-dim hover:text-cyber-cyan" title="Definições"><SettingsIcon size={16} /></button>
-          <button onClick={() => setShowArchived(true)} className="text-cyber-text-dim hover:text-cyber-cyan" title="Arquivadas"><Archive size={16} /></button>
-        </div>
-      </div>
+        <nav aria-label="Acções do painel" className="flex shrink-0 items-center gap-1">
+          <button type="button" onClick={() => setSearchOpen((open) => !open)} aria-label="Pesquisar" title="Pesquisar" className="relative flex h-11 w-11 items-center justify-center rounded text-cyber-text-dim hover:bg-cyber-panel-2 hover:text-cyber-green focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green"><Search size={22} strokeWidth={1.8} aria-hidden="true" /></button>
+          <button type="button" onClick={() => setShowArchived(true)} aria-label="Arquivadas" title="Arquivadas" className="relative flex h-11 w-11 items-center justify-center rounded text-cyber-text-dim hover:bg-cyber-panel-2 hover:text-cyber-green focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green"><Archive size={22} strokeWidth={1.8} aria-hidden="true" />{archivedRooms.length > 0 && <span aria-hidden="true" className="absolute right-2 top-2 h-2 w-2 rounded-full bg-cyber-green" />}</button>
+          <button type="button" onClick={toggleFocusMode} aria-label="Modo foco" title="Modo foco" aria-pressed={focusMode} className={`flex h-11 w-11 items-center justify-center rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green ${focusMode ? 'bg-cyber-amber/10 text-cyber-amber' : 'text-cyber-text-dim hover:bg-cyber-panel-2 hover:text-cyber-green'}`}><Zap size={22} strokeWidth={1.8} aria-hidden="true" /></button>
+          <button type="button" onClick={onOpenSettings} aria-label="Definições" title="Definições" className="flex h-11 w-11 items-center justify-center rounded text-cyber-text-dim hover:bg-cyber-panel-2 hover:text-cyber-green focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green"><SunSettingsIcon size={22} aria-hidden="true" /></button>
+        </nav>
+      </header>
+
+      <AnimatePresence initial={false}>
+        {(searchOpen || Boolean(search)) && <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: reduceMotion ? 0 : 0.18 }} className="relative z-20 flex items-center gap-2 overflow-hidden border-b border-cyber-border px-3 py-2">
+          <input ref={searchInputRef} type="search" value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') { setSearch(''); setSearchOpen(false); } }} placeholder="Pesquisar salas e conversas" aria-label="Pesquisar salas e conversas" className="ds-field h-12 min-w-0 flex-1" />
+          <button type="button" aria-label="Limpar e fechar pesquisa" title="Limpar e fechar pesquisa" onClick={() => { setSearch(''); setSearchOpen(false); }} className="flex h-11 w-11 shrink-0 items-center justify-center rounded text-cyber-text-dim hover:bg-cyber-panel-2 hover:text-cyber-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green"><X size={20} aria-hidden="true" /></button>
+        </motion.div>}
+      </AnimatePresence>
 
       {/* STORIES BAR */}
-      <div className={`relative z-10 px-4 py-3 border-b border-cyber-border/50 ${focusMode ? 'opacity-50' : ''}`}>
-        <div className="flex items-center gap-4 overflow-x-auto pb-2 scrollbar-hide">
-          <button onClick={() => { setEditingStoryId(null); setShowStoryCreator(true); }} className="flex flex-col items-center gap-1.5 shrink-0 group">
-            <div className="relative flex h-14 w-14 items-center justify-center rounded-full border-2 border-dashed border-cyber-cyan/50 bg-cyber-panel/50 transition-all group-hover:border-cyber-cyan group-hover:bg-cyber-cyan/10">
-              <Plus size={20} className="text-cyber-cyan" />
-            </div>
-            <span className="font-mono text-[9px] tracking-widest text-cyber-cyan">O TEU</span>
+      <div className={`relative z-10 border-b border-cyber-border px-4 py-3 ${focusMode ? 'opacity-50' : ''}`}>
+        <div className="flex snap-x snap-mandatory items-start gap-[14px] overflow-x-auto pr-4 scrollbar-hide">
+          <button type="button" aria-label="Adicionar story" onClick={() => { setEditingStoryId(null); setShowStoryCreator(true); }} className="flex shrink-0 snap-start flex-col items-center gap-1.5 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
+            <span aria-hidden="true" className="flex h-14 w-14 items-center justify-center rounded-[10px] border-[1.5px] border-dashed border-cyber-green/50 bg-cyber-green/5 text-cyber-green"><Plus size={22} strokeWidth={1.8} /></span>
+            <span className="max-w-[58px] truncate font-mono text-[11.5px] text-cyber-text-dim">A tua</span>
           </button>
 
           {myStories.length > 0 && (
-            <button onClick={() => openStoryGroup({ user_id: profile.id, profile, stories: myStories, has_unseen: false, is_own: true })} className="flex flex-col items-center gap-1.5 shrink-0 group">
-              <div className="relative flex h-14 w-14 items-center justify-center rounded-full border-2 border-cyber-green bg-cyber-panel p-0.5 shadow-[0_0_15px_rgba(0,255,157,0.3)]">
-                <div className="h-full w-full rounded-full overflow-hidden bg-cyber-bg flex items-center justify-center">
-                  {myStories[0].media_type === 'image' && myStories[0].media_path ? <img src={imageUrls[myStories[0].media_path] || ''} className="h-full w-full object-cover" /> : <span className="font-mono text-xs text-cyber-green">EU</span>}
-                </div>
-              </div>
-              <span className="font-mono text-[9px] tracking-widest text-cyber-green">VER</span>
+            <button type="button" aria-label="As tuas stories" onClick={() => openStoryGroup({ user_id: profile.id, profile, stories: myStories, has_unseen: false, is_own: true })} className="flex shrink-0 snap-start flex-col items-center gap-1.5 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
+              <span aria-hidden="true" className="flex h-14 w-14 items-center justify-center rounded-[10px] border-[1.5px] border-cyber-border bg-cyber-panel p-[3px]">
+                <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-[7px] bg-cyber-panel-2">
+                  {myStories[0].media_type === 'image' && myStories[0].media_path && imageUrls[myStories[0].media_path] ? <img src={imageUrls[myStories[0].media_path]} alt="" loading="lazy" className="h-full w-full object-cover" /> : profile.avatar_path && imageUrls[profile.avatar_path] ? <img src={imageUrls[profile.avatar_path]} alt="" loading="lazy" className="h-full w-full object-cover" /> : <span className="font-sans text-base font-semibold text-cyber-text">{profile.nickname.slice(0, 2).toUpperCase()}</span>}
+                </span>
+              </span>
+              <span className="max-w-[58px] truncate font-mono text-[11.5px] text-cyber-text-dim">As tuas</span>
             </button>
           )}
 
-          {storyGroups.map(group => (
-            <button key={group.user_id} onClick={() => openStoryGroup(group)} className="flex flex-col items-center gap-1.5 shrink-0 group">
-              <div className={`relative flex h-14 w-14 items-center justify-center rounded-full border-2 ${group.has_unseen ? 'border-cyber-magenta shadow-[0_0_15px_rgba(255,0,255,0.3)]' : 'border-cyber-border'} bg-cyber-panel p-0.5 transition-all group-hover:scale-105`}>
-                <div className="h-full w-full rounded-full overflow-hidden bg-cyber-bg flex items-center justify-center">
-                  {group.profile.avatar_path ? <img src={imageUrls[group.profile.avatar_path] || ''} className="h-full w-full object-cover" /> : <span className="font-mono text-xs text-cyber-text-dim">{group.profile.nickname.slice(0, 2).toUpperCase()}</span>}
-                </div>
-              </div>
-              <span className="font-mono text-[9px] tracking-widest text-cyber-text-dim truncate max-w-[60px]">{group.profile.nickname}</span>
+          {storyGroups.map((group) => (
+            <button key={group.user_id} type="button" aria-label={`Story de ${group.profile.nickname}`} onClick={() => openStoryGroup(group)} className="flex shrink-0 snap-start flex-col items-center gap-1.5 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
+              <span aria-hidden="true" className={`flex h-14 w-14 items-center justify-center rounded-[10px] border-[1.5px] bg-cyber-panel p-[3px] ${group.has_unseen ? 'border-cyber-green' : 'border-cyber-border'}`}>
+                <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-[7px] bg-cyber-panel-2">
+                  {group.profile.avatar_path && imageUrls[group.profile.avatar_path] ? <img src={imageUrls[group.profile.avatar_path]} alt="" loading="lazy" className="h-full w-full object-cover" /> : <span className="font-sans text-base font-semibold text-cyber-text">{group.profile.nickname.slice(0, 2).toUpperCase()}</span>}
+                </span>
+              </span>
+              <span className="max-w-[58px] truncate font-mono text-[11.5px] text-cyber-text-dim">{group.profile.nickname}</span>
             </button>
           ))}
+
+          {onOpenStories && <button type="button" aria-label="Ver todas as stories" onClick={onOpenStories} className="flex shrink-0 snap-start flex-col items-center gap-1.5 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
+            <span aria-hidden="true" className="flex h-14 w-14 items-center justify-center rounded-[10px] border-[1.5px] border-cyber-border bg-cyber-green/5 text-cyber-green"><LayoutGrid size={22} strokeWidth={1.8} /></span>
+            <span className="max-w-[64px] whitespace-nowrap font-mono text-[11.5px] text-cyber-text-dim">Ver todas</span>
+          </button>}
         </div>
       </div>
 
-      <div className={`relative z-10 px-4 py-3 ${focusMode ? 'opacity-50' : ''}`}>
-        <div className="glass clip-hud-sm flex items-center gap-2 px-4 py-2.5">
-          <Search size={14} className="text-cyber-text-faint" />
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="buscar canais e conversas..." className="min-w-0 flex-1 bg-transparent font-mono text-sm text-cyber-green placeholder-cyber-text-faint focus:outline-none" />
-        </div>
-      </div>
-
-      <div className={`relative z-10 flex gap-1 px-4 mb-2 overflow-x-auto scrollbar-hide ${focusMode ? 'opacity-50' : ''}`}>
-        {(['recentes', 'publicos', 'grupos', 'privado', 'amigos'] as Tab[]).map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={`clip-hud-sm px-3 py-2 font-mono text-[10px] tracking-widest transition-colors shrink-0 ${tab === t ? 'border border-cyber-green/30 bg-cyber-green/10 text-cyber-green' : 'border border-cyber-border text-cyber-text-dim hover:text-cyber-text'}`}>{t.toUpperCase()}</button>
+      <div role="tablist" aria-label="Conversas" className={`relative z-10 flex snap-x gap-1.5 overflow-x-auto px-4 pb-1 pt-3 scrollbar-hide ${focusMode ? 'opacity-50' : ''}`}>
+        {([
+          ['recentes', 'Recentes'],
+          ['publicos', 'Públicos'],
+          ['grupos', 'Grupos'],
+          ['privado', 'Privadas'],
+          ['amigos', 'Amigos'],
+        ] as [Tab, string][]).map(([value, label]) => (
+          <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={`min-h-11 shrink-0 rounded border px-3 font-mono text-[12.5px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green ${tab === value ? 'border-cyber-green/40 bg-cyber-green/10 text-cyber-green' : 'border-cyber-border text-cyber-text-dim hover:text-cyber-text'}`}>{label}</button>
         ))}
       </div>
 
       <div className="relative z-10 flex-1 overflow-y-auto px-4 py-3">
-        <div className="mx-auto flex max-w-2xl flex-col gap-3 pb-24">
-          {loading && <div className="py-8 text-center font-mono text-xs text-cyber-text-faint">CARREGANDO...</div>}
+        <div className="mx-auto flex max-w-2xl flex-col pb-32">
+          {loading && <div role="status" className="py-8 text-center font-sans text-[13px] text-cyber-text-dim">A carregar…</div>}
 
           {!loading && tab === 'amigos' && (
             <div className="space-y-4">
               {pendingRequests.length > 0 && (
                 <div className="space-y-2">
-                  <p className="font-mono text-[10px] tracking-widest text-cyber-amber">PEDIDOS PENDENTES</p>
+                  <p className="font-mono text-[11px] text-cyber-amber">Pedidos pendentes</p>
                   {pendingRequests.map(req => (
                     <div key={req.id} className="glass clip-hud-sm p-3 flex items-center justify-between border-cyber-amber/30">
                       <div className="flex items-center gap-3">
@@ -589,14 +629,14 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
                         </div>
                         <div><p className="font-mono text-sm text-cyber-text">{req.profile.display_name || req.profile.nickname}</p></div>
                       </div>
-                      <button onClick={() => handleAcceptFriend(req.id)} className="clip-hud-sm border border-cyber-green/30 bg-cyber-green/10 px-3 py-1.5 font-mono text-[10px] text-cyber-green hover:bg-cyber-green/20">ACEITAR</button>
+                      <button onClick={() => handleAcceptFriend(req.id)} className="clip-hud-sm min-h-11 border border-cyber-green/30 bg-cyber-green/10 px-3 font-mono text-[11px] text-cyber-green hover:bg-cyber-green/20">Aceitar</button>
                     </div>
                   ))}
                 </div>
               )}
               <div className="flex items-center justify-between">
-                <p className="font-mono text-[10px] tracking-widest text-cyber-text-dim">A TUA LISTA ({friends.length})</p>
-                <button onClick={() => setShowAddFriend(true)} className="flex items-center gap-1 font-mono text-[10px] tracking-widest text-cyber-cyan hover:text-cyber-green"><UserPlus size={12} /> ADICIONAR</button>
+                <p className="font-mono text-[11px] text-cyber-text-dim">A tua lista ({friends.length})</p>
+                <button onClick={() => setShowAddFriend(true)} className="flex min-h-11 items-center gap-2 font-mono text-[11px] text-cyber-cyan hover:text-cyber-green"><UserPlus size={16} aria-hidden="true" /> Adicionar</button>
               </div>
               {friends.map(f => (
                 <div key={f.id} className="glass clip-hud-sm p-3 flex items-center justify-between">
@@ -606,14 +646,14 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
                     </div>
                     <div><p className="font-mono text-sm text-cyber-text">{f.profile.display_name || f.profile.nickname}</p></div>
                   </div>
-                  <button onClick={() => handleMessageFriend(f.profile.id)} className="clip-hud-sm border border-cyber-cyan/30 bg-cyber-cyan/10 px-3 py-1.5 font-mono text-[10px] text-cyber-cyan hover:bg-cyber-cyan/20 flex items-center gap-1"><MessageSquare size={12} /> MENSAGEM</button>
+                  <button onClick={() => handleMessageFriend(f.profile.id)} className="clip-hud-sm flex min-h-11 items-center gap-2 border border-cyber-cyan/30 bg-cyber-cyan/10 px-3 font-mono text-[11px] text-cyber-cyan hover:bg-cyber-cyan/20"><MessageSquare size={16} aria-hidden="true" /> Mensagem</button>
                 </div>
               ))}
             </div>
           )}
 
-          {!loading && tab === 'publicos' && filteredPublic.length === 0 && <EmptyState text="NENHUM CANAL PÚBLICO ENCONTRADO" />}
-          {!loading && tab !== 'publicos' && tab !== 'amigos' && filteredRooms.length === 0 && <EmptyState text="NENHUMA CONVERSA AINDA" />}
+          {!loading && tab === 'publicos' && filteredPublic.length === 0 && <EmptyState text="Não há salas públicas por agora." />}
+          {!loading && tab !== 'publicos' && tab !== 'amigos' && filteredRooms.length === 0 && <EmptyState text="Ainda não tens conversas. Cria uma sala ou entra com um código." />}
 
           {tab === 'publicos' && filteredPublic.map((room) => (
             <RoomItem key={room.id} name={room.code} topic={room.topic || ''} lastMessage={`${room.member_count} membros`} timestamp={relativeTime(room.created_at)} unreadCount={0} isPublic onClick={() => handleJoinPublic(room)} />
@@ -622,25 +662,39 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
           {tab !== 'publicos' && tab !== 'amigos' && filteredRooms.map((rm) => {
             const roomData = (rm as any).rooms; if (!roomData) return null; const preview = previews.get(roomData.id);
             return (
-              <RoomItem key={rm.id} name={roomData.name || roomData.code} topic={roomData.topic || ''} lastMessage={preview?.lastMessage || 'sem mensagens'} timestamp={relativeTime(preview?.lastMessageAt || roomData.created_at)} unreadCount={preview?.unreadCount || 0} isPinned={rm.is_pinned} isMuted={rm.is_muted} isPublic={roomData.is_public} isOwner={preview?.isOwner || false} isSystemRoom={preview?.isSystemRoom || false} avatarUrl={roomData.avatar_path ? imageUrls[roomData.avatar_path] : null} onClick={() => handleJoinExisting(rm)} onArchive={() => handleArchive(roomData.id)} onPin={() => handlePin(roomData.id)} onMute={() => handleMute(roomData.id)} onLeave={() => handleLeaveGroup(roomData.id)} onDelete={() => handleDeleteRoom(roomData.id)} />
+              <RoomItem key={rm.id} name={roomData.name || roomData.code} roomId={roomData.id} roomCode={roomData.code} topic={roomData.topic || ''} lastMessage={preview?.lastMessage || 'Sem mensagens'} timestamp={relativeTime(preview?.lastMessageAt || roomData.created_at)} unreadCount={preview?.unreadCount || 0} isPinned={rm.is_pinned} isMuted={rm.is_muted} isPublic={roomData.is_public} isPermanent={roomData.is_permanent} expiresAt={roomData.expires_at} isOwner={preview?.isOwner || false} isSystemRoom={preview?.isSystemRoom || false} avatarUrl={roomData.avatar_path ? imageUrls[roomData.avatar_path] : null} isMenuOpen={roomMenu?.roomId === roomData.id} onOpenMenu={(anchor: DOMRect) => openRoomMenu(roomData.id, anchor)} onClick={() => handleJoinExisting(rm)} onArchive={() => handleArchive(roomData.id)} onPin={() => handlePin(roomData.id)} onMute={() => handleMute(roomData.id)} onLeave={() => { setConfirmRoomError(null); setConfirmRoom({ id: roomData.id, kind: 'leave', name: roomData.name || roomData.code }); }} onDelete={() => { setConfirmRoomError(null); setConfirmRoom({ id: roomData.id, kind: 'delete', name: roomData.name || roomData.code }); }} />
             );
           })}
         </div>
       </div>
 
-      {/* Botão Flutuante do EiVORAK */}
-      <motion.button 
-        whileHover={{ scale: 1.1 }} 
-        whileTap={{ scale: 0.9 }} 
-        onClick={handleOpenEivorak} 
-        className="absolute bottom-6 right-24 z-30 flex h-14 w-14 items-center justify-center rounded-full border border-cyber-magenta/50 bg-cyber-bg/80 backdrop-blur text-cyber-magenta shadow-[0_0_20px_rgba(255,0,255,0.2)] transition-colors hover:bg-cyber-magenta/20"
-        title="Falar com o EiVORAK"
-      >
-        <Sparkles size={24} />
-      </motion.button>
+      {roomMenu && (() => {
+        const member = rooms.find((room) => (room as any).rooms?.id === roomMenu.roomId);
+        const data = (member as any)?.rooms;
+        const preview = previews.get(roomMenu.roomId);
+        if (!member || !data) return null;
+        return <RoomActionMenu anchor={roomMenu.anchor} roomCode={data.code} isPinned={member.is_pinned} isMuted={member.is_muted} isSystemRoom={!!data.is_system_room} isOwner={preview?.isOwner ?? data.owner_id === profile.id} onClose={closeRoomMenu} onPin={() => handlePin(roomMenu.roomId)} onMute={() => handleMute(roomMenu.roomId)} onArchive={() => handleArchive(roomMenu.roomId)} onLeave={() => handleLeaveGroup(roomMenu.roomId)} onDelete={() => handleDeleteRoom(roomMenu.roomId)} />;
+      })()}
 
-      {/* Botão Flutuante de Criar Canal */}
-      <motion.button whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }} onClick={() => setShowCreate(true)} className="absolute bottom-6 right-6 z-30 flex h-14 w-14 items-center justify-center rounded-full border border-cyber-green/30 bg-cyber-bg/80 backdrop-blur text-cyber-green shadow-[0_0_20px_rgba(0,255,65,0.15)] transition-colors hover:bg-cyber-green/20" title="Criar Canal"><Plus size={24} /></motion.button>
+      <ModalShell open={!!confirmRoom} onClose={() => { setConfirmRoom(null); setConfirmRoomError(null); }} title={confirmRoom?.kind === 'delete' ? 'Eliminar sala?' : 'Sair da sala?'} tone="danger" initialFocusRef={cancelRoomConfirmRef} footer={<div className="flex justify-end gap-3"><button ref={cancelRoomConfirmRef} type="button" className="ds-btn-secondary min-w-28" onClick={() => { setConfirmRoom(null); setConfirmRoomError(null); }}>Cancelar</button><button type="button" className="ds-btn-danger min-w-28" onClick={async () => {
+        if (!confirmRoom) return;
+        const current = confirmRoom;
+        setConfirmRoomError(null);
+        if (current.kind === 'leave') { if (await handleLeaveGroup(current.id)) setConfirmRoom(null); }
+        else if (await handleDeleteRoom(current.id)) setConfirmRoom(null);
+      }}>{confirmRoom?.kind === 'delete' ? 'Eliminar' : 'Sair'}</button></div>}>
+        <p className="font-sans text-[15px] leading-relaxed text-cyber-text">{confirmRoom?.kind === 'delete' ? `Vais apagar «${confirmRoom.name}» e todas as mensagens, para todos. Esta ação não pode ser desfeita.` : `Vais sair de «${confirmRoom?.name}» e deixas de ter acesso a ela.`}</p>
+        {confirmRoomError && <p role="alert" className="mt-3 font-sans text-[13px] text-cyber-red">{confirmRoomError}</p>}
+      </ModalShell>
+
+      <div className="absolute bottom-[calc(16px+env(safe-area-inset-bottom))] right-4 z-30 flex flex-col items-end gap-3">
+        <motion.button initial={reduceMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduceMotion ? 0 : 0.18 }} type="button" onClick={handleOpenEivorak} aria-label="Falar com o EiVORAK" title="Falar com o EiVORAK" className="flex h-[54px] w-[54px] items-center justify-center rounded-lg border border-cyber-green/40 bg-cyber-panel text-cyber-green hover:bg-cyber-panel-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
+          <Sparkles size={24} strokeWidth={1.8} aria-hidden="true" />
+        </motion.button>
+        <motion.button initial={reduceMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduceMotion ? 0 : 0.18 }} type="button" onClick={() => setShowCreate(true)} className="flex h-[54px] items-center justify-center gap-2 rounded-lg bg-cyber-green px-4 font-mono text-sm font-medium text-cyber-bg hover:bg-cyber-green-dim focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green" title="Nova sala">
+          <Plus size={20} strokeWidth={1.8} aria-hidden="true" /><span>Nova sala</span>
+        </motion.button>
+      </div>
 
       {/* MODAIS (Mantidos: Story Creator, Story Viewer, Add Friend, Create, Join, Archived) */}
       <AnimatePresence>{showStoryCreator && (
@@ -790,58 +844,60 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
   );
 }
 
-function RoomItem(props: any) {
-  const [showActions, setShowActions] = useState(false);
-  const [longPressTimer, setLongPressTimer] = useState<ReturnType<typeof setTimeout> | null>(null);
+interface RoomItemProps {
+  name: string; roomId?: string; roomCode?: string; topic: string; lastMessage: string; timestamp: string; unreadCount: number;
+  isPinned?: boolean; isMuted?: boolean; isPublic?: boolean; isPermanent?: boolean; expiresAt?: string | null;
+  isOwner?: boolean; isSystemRoom?: boolean; avatarUrl?: string | null; isMenuOpen?: boolean;
+  onOpenMenu?: (anchor: DOMRect) => void; onClick: () => void; onArchive?: () => void; onPin?: () => void;
+  onMute?: () => void; onLeave?: () => void; onDelete?: () => void;
+}
 
-  const handleLongPressStart = () => { const t = setTimeout(() => setShowActions(true), 500); setLongPressTimer(t); };
-  const handleLongPressEnd = () => { if (longPressTimer) { clearTimeout(longPressTimer); setLongPressTimer(null); } };
+function RoomItem(props: RoomItemProps) {
+  const reduceMotion = useReducedMotion();
+  const rowRef = useRef<HTMLButtonElement>(null);
+  const wasMenuOpenRef = useRef(false);
+  const longPress = useLongPress({ onLongPress: () => { if (props.onOpenMenu && rowRef.current) props.onOpenMenu(rowRef.current.getBoundingClientRect()); } });
+  const { handlers, consumeClick } = longPress;
+  useEffect(() => {
+    if (wasMenuOpenRef.current && !props.isMenuOpen) rowRef.current?.focus();
+    wasMenuOpenRef.current = !!props.isMenuOpen;
+  }, [props.isMenuOpen]);
+  const handleClick = () => { if (!consumeClick()) props.onClick(); };
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (props.onOpenMenu && ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu')) {
+      event.preventDefault();
+      if (rowRef.current) props.onOpenMenu(rowRef.current.getBoundingClientRect());
+    }
+  };
+  const expiresAt = props.expiresAt ? new Date(props.expiresAt).getTime() : null;
+  const remainingMs = expiresAt === null ? null : expiresAt - Date.now();
+  const isExpired = remainingMs !== null && remainingMs <= 0;
+  const expiresSoon = !props.isPermanent && remainingMs !== null && remainingMs > 0 && remainingMs < 24 * 60 * 60 * 1000;
+  const expiryLabel = remainingMs === null ? '' : remainingMs < 60 * 60 * 1000
+    ? `${Math.max(1, Math.ceil(remainingMs / 60000))} min`
+    : `${Math.max(1, Math.ceil(remainingMs / (60 * 60 * 1000)))} h`;
+  const initials = props.name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || props.name.slice(0, 2).toUpperCase();
 
   return (
-    <motion.div layout initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="relative">
-      <div onClick={props.onClick} onContextMenu={(e) => { e.preventDefault(); setShowActions(!showActions); }} onTouchStart={handleLongPressStart} onTouchEnd={handleLongPressEnd} className="clip-hud-sm flex cursor-pointer items-center gap-3 border border-cyber-border bg-cyber-panel/40 px-5 py-4 transition-all hover:border-cyber-green/30 hover:bg-cyber-panel/60">
-        <div className="shrink-0 flex items-center justify-center h-10 w-10 rounded-full bg-cyber-bg border border-cyber-border overflow-hidden">
-          {props.avatarUrl ? (
-            <img src={props.avatarUrl} alt="avatar" className="h-full w-full object-cover" />
-          ) : props.isPublic ? (
-            <Hash size={20} className="text-cyber-cyan" />
-          ) : (
-            <Lock size={20} className="text-cyber-green" />
-          )}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 mb-1">
-            <span className="truncate font-mono text-sm font-bold text-cyber-text">{props.name}</span>
-            {props.isPinned && <Pin size={12} className="shrink-0 text-cyber-amber" />}
-            {props.isMuted && <BellOff size={12} className="shrink-0 text-cyber-text-faint" />}
-          </div>
-          <p className="truncate font-sans text-xs text-cyber-text-dim leading-relaxed">{props.topic || props.lastMessage}</p>
-        </div>
-        <div className="flex shrink-0 flex-col items-end gap-1.5">
-          <span className="font-mono text-[10px] text-cyber-text-faint">{props.timestamp}</span>
-          {props.unreadCount > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-cyber-green/20 px-2 font-mono text-[10px] font-bold text-cyber-green">{props.unreadCount}</span>}
-        </div>
-      </div>
-
-      <AnimatePresence>
-        {showActions && (
-          <motion.div initial={{ opacity: 0, y: -5 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }} className="absolute right-2 top-2 z-20 flex flex-col gap-1 rounded-lg border border-cyber-green/20 bg-cyber-bg/95 p-2 backdrop-blur shadow-xl">
-            <button onClick={() => { props.onPin(); setShowActions(false); }} className="flex items-center gap-2 px-3 py-1.5 font-mono text-[10px] tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-amber"><Pin size={12} /> FIXAR</button>
-            <button onClick={() => { props.onMute(); setShowActions(false); }} className="flex items-center gap-2 px-3 py-1.5 font-mono text-[10px] tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-cyan"><BellOff size={12} /> SILENCIAR</button>
-            {!props.isSystemRoom && (
-              <button onClick={() => { props.onArchive(); setShowActions(false); }} className="flex items-center gap-2 px-3 py-1.5 font-mono text-[10px] tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-text"><Archive size={12} /> ARQUIVAR</button>
-            )}
-
-            {!props.isSystemRoom && (
-              props.isOwner ? (
-                <button onClick={() => { props.onDelete(); setShowActions(false); }} className="flex items-center gap-2 px-3 py-1.5 font-mono text-[10px] tracking-widest text-cyber-red transition-colors hover:bg-cyber-red/10"><Trash2 size={12} /> ELIMINAR GRUPO</button>
-              ) : (
-                <button onClick={() => { props.onLeave(); setShowActions(false); }} className="flex items-center gap-2 px-3 py-1.5 font-mono text-[10px] tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-red"><LogOut size={12} /> SAIR</button>
-              )
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+    <motion.div layout initial={reduceMotion ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="relative">
+      <button ref={rowRef} type="button" {...(props.onOpenMenu ? handlers : {})} onClick={handleClick} onKeyDown={handleKeyDown} data-menu-open={props.isMenuOpen ? 'true' : undefined} className={`ds-room-row flex w-full cursor-pointer items-center gap-3 border-b border-cyber-border text-left transition-colors hover:bg-cyber-panel/50 ${props.isMenuOpen ? 'border-cyber-green/40 bg-cyber-panel-2' : ''} ${isExpired ? 'opacity-60' : ''}`}>
+        <span aria-hidden="true" className={`flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-cyber-green/10 ${isExpired ? 'grayscale' : ''}`}>
+          {props.avatarUrl ? <img src={props.avatarUrl} alt="" className="h-full w-full object-cover" /> : props.isSystemRoom ? <Sparkles size={21} className="text-cyber-magenta" /> : props.isPublic ? <Hash size={21} className="text-cyber-cyan" /> : <span className="font-mono text-[15px] font-medium text-cyber-green">{initials.slice(0, 2)}</span>}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="mb-1 flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-sans text-[15.5px] font-semibold leading-5 text-cyber-text">{props.name}</span>
+            {props.isPinned && <span title="Fixada" className="shrink-0"><Pin size={12} aria-label="Fixada" className="text-cyber-text-dim" /></span>}
+            {props.isMuted && <span title="Silenciada" className="shrink-0"><BellOff size={12} aria-label="Silenciada" className="text-cyber-text-dim" /></span>}
+          </span>
+          <span className="block truncate font-sans text-[13.5px] leading-5 text-cyber-text-dim">{props.lastMessage || 'Sem mensagens'}</span>
+          {(isExpired || expiresSoon) && <span className={`mt-1 inline-flex ${isExpired ? 'rounded-sm bg-cyber-panel-2 px-2 py-1 font-mono text-[11px] text-cyber-text-dim' : 'ds-chip-amber'}`}>{isExpired ? 'Expirada' : `expira em ${expiryLabel}`}</span>}
+        </span>
+        <span className="flex shrink-0 flex-col items-end gap-1.5">
+          <span className="font-mono text-[11px] text-cyber-text-dim">{props.timestamp}</span>
+          {props.unreadCount > 0 && <span className="flex h-[22px] min-w-[22px] items-center justify-center rounded bg-cyber-green px-1.5 font-mono text-[11.5px] font-semibold text-cyber-bg"><span aria-hidden="true">{props.unreadCount}</span><span className="sr-only">{props.unreadCount} não lidas</span></span>}
+        </span>
+      </button>
     </motion.div>
   );
 }
@@ -849,8 +905,8 @@ function RoomItem(props: any) {
 function EmptyState({ text }: { text: string }) {
   return (
     <div className="py-12 text-center">
-      <MessageSquare size={32} className="mx-auto mb-3 text-cyber-text-faint/30" />
-      <p className="font-mono text-[10px] tracking-widest text-cyber-text-faint">{text}</p>
+      <MessageSquare size={32} aria-hidden="true" className="mx-auto mb-3 text-cyber-text-faint" />
+      <p className="font-sans text-sm text-cyber-text-dim">{text}</p>
     </div>
   );
 }
