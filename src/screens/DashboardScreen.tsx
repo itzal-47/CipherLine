@@ -565,7 +565,7 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
 
       {/* STORIES BAR */}
       <div className={`relative z-10 border-b border-cyber-border px-4 py-3 ${focusMode ? 'opacity-50' : ''}`}>
-        <div className="flex snap-x snap-mandatory items-start gap-[14px] overflow-x-auto scrollbar-hide">
+        <div className="flex snap-x snap-mandatory items-start gap-[14px] overflow-x-auto pr-4 scrollbar-hide">
           <button type="button" aria-label="Adicionar story" onClick={() => { setEditingStoryId(null); setShowStoryCreator(true); }} className="flex shrink-0 snap-start flex-col items-center gap-1.5 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
             <span aria-hidden="true" className="flex h-14 w-14 items-center justify-center rounded-[10px] border-[1.5px] border-dashed border-cyber-green/50 bg-cyber-green/5 text-cyber-green"><Plus size={22} strokeWidth={1.8} /></span>
             <span className="max-w-[58px] truncate font-mono text-[11.5px] text-cyber-text-dim">A tua</span>
@@ -595,7 +595,7 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
 
           {onOpenStories && <button type="button" aria-label="Ver todas as stories" onClick={onOpenStories} className="flex shrink-0 snap-start flex-col items-center gap-1.5 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
             <span aria-hidden="true" className="flex h-14 w-14 items-center justify-center rounded-[10px] border-[1.5px] border-cyber-border bg-cyber-green/5 text-cyber-green"><LayoutGrid size={22} strokeWidth={1.8} /></span>
-            <span className="max-w-[58px] truncate font-mono text-[11.5px] text-cyber-text-dim">Ver todas</span>
+            <span className="max-w-[64px] whitespace-nowrap font-mono text-[11.5px] text-cyber-text-dim">Ver todas</span>
           </button>}
         </div>
       </div>
@@ -857,11 +857,12 @@ function RoomItem(props: RoomItemProps) {
   const rowRef = useRef<HTMLButtonElement>(null);
   const wasMenuOpenRef = useRef(false);
   const longPress = useLongPress({ onLongPress: () => { if (props.onOpenMenu && rowRef.current) props.onOpenMenu(rowRef.current.getBoundingClientRect()); } });
+  const { handlers, consumeClick } = longPress;
   useEffect(() => {
     if (wasMenuOpenRef.current && !props.isMenuOpen) rowRef.current?.focus();
     wasMenuOpenRef.current = !!props.isMenuOpen;
   }, [props.isMenuOpen]);
-  const handleClick = () => { if (!longPress.consumeClick()) props.onClick(); };
+  const handleClick = () => { if (!consumeClick()) props.onClick(); };
   const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
     if (props.onOpenMenu && ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu')) {
       event.preventDefault();
@@ -879,7 +880,7 @@ function RoomItem(props: RoomItemProps) {
 
   return (
     <motion.div layout initial={reduceMotion ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="relative">
-      <button ref={rowRef} type="button" {...(props.onOpenMenu ? longPress : {})} onClick={handleClick} onKeyDown={handleKeyDown} data-menu-open={props.isMenuOpen ? 'true' : undefined} className={`ds-room-row flex w-full cursor-pointer items-center gap-3 border-b border-cyber-border text-left transition-colors hover:bg-cyber-panel/50 ${props.isMenuOpen ? 'border-cyber-green/40 bg-cyber-panel-2' : ''} ${isExpired ? 'opacity-60' : ''}`}>
+      <button ref={rowRef} type="button" {...(props.onOpenMenu ? handlers : {})} onClick={handleClick} onKeyDown={handleKeyDown} data-menu-open={props.isMenuOpen ? 'true' : undefined} className={`ds-room-row flex w-full cursor-pointer items-center gap-3 border-b border-cyber-border text-left transition-colors hover:bg-cyber-panel/50 ${props.isMenuOpen ? 'border-cyber-green/40 bg-cyber-panel-2' : ''} ${isExpired ? 'opacity-60' : ''}`}>
         <span aria-hidden="true" className={`flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-cyber-green/10 ${isExpired ? 'grayscale' : ''}`}>
           {props.avatarUrl ? <img src={props.avatarUrl} alt="" className="h-full w-full object-cover" /> : props.isSystemRoom ? <Sparkles size={21} className="text-cyber-magenta" /> : props.isPublic ? <Hash size={21} className="text-cyber-cyan" /> : <span className="font-mono text-[15px] font-medium text-cyber-green">{initials.slice(0, 2)}</span>}
         </span>

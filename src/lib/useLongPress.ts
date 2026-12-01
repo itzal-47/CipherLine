@@ -62,5 +62,8 @@ export function useLongPress({ onLongPress, delay = 450, moveTolerance = 8 }: Us
 
   useEffect(() => cancel, [cancel]);
 
-  return { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onPointerLeave, onContextMenu, consumeClick };
+  return {
+    handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onPointerLeave, onContextMenu },
+    consumeClick,
+  };
 }
