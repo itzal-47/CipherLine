@@ -184,11 +184,11 @@ export function AudioRecorder({ onSend, onCancel }: AudioRecorderProps) {
       {!isRecording && !previewUrl && (
         <div className="flex flex-col items-center gap-3">
           <div className="flex gap-3">
-            <button ref={recordButtonRef} type="button" onClick={startRecording} className="ds-btn-primary flex min-h-11 items-center gap-2 px-4 font-sans text-[15px]">
-              <Mic size={18} aria-hidden="true" /> Gravar áudio
+            <button ref={recordButtonRef} type="button" aria-label="Gravar áudio" onClick={startRecording} className="ds-btn-primary flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap px-4 font-sans text-[15px]">
+              <Mic size={18} aria-hidden="true" /> Gravar
             </button>
-            <button type="button" onClick={() => fileInputRef.current?.click()} className="ds-btn-secondary flex min-h-11 items-center gap-2 px-4 font-sans text-[15px]">
-              <Upload size={18} aria-hidden="true" /> Anexar ficheiro
+            <button type="button" aria-label="Anexar ficheiro de áudio" onClick={() => fileInputRef.current?.click()} className="ds-btn-secondary flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap px-4 font-sans text-[15px]">
+              <Upload size={18} aria-hidden="true" /> Ficheiro
             </button>
             <input ref={fileInputRef} type="file" accept="audio/*" onChange={handleFileSelect} className="hidden" />
           </div>
