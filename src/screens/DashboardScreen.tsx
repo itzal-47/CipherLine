@@ -14,6 +14,7 @@ import { RoomActionMenu } from '@/components/dashboard/RoomActionMenu';
 import { useLongPress } from '@/lib/useLongPress';
 import { ModalShell } from '@/components/ui/ModalShell';
 import { SunSettingsIcon } from '@/components/ui/icons';
+import { StoriesScreen } from '@/components/dashboard/StoriesScreen';
 
 interface DashboardScreenProps {
   profile: UserProfile;
@@ -34,7 +35,7 @@ interface RoomPreview {
   isSystemRoom: boolean;
 }
 
-export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinByCode, onOpenSettings, onOpenStories }: DashboardScreenProps) {
+export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinByCode, onOpenSettings }: DashboardScreenProps) {
   const reduceMotion = useReducedMotion();
   const [tab, setTab] = useState<Tab>('recentes');
   const [search, setSearch] = useState('');
@@ -66,6 +67,10 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
   const [pendingRequests, setPendingRequests] = useState<(Friend & { profile: UserProfile })[]>([]);
   const [storyGroups, setStoryGroups] = useState<StoryGroup[]>([]);
   const [myStories, setMyStories] = useState<Story[]>([]);
+  const [seenStoryIds, setSeenStoryIds] = useState<Set<string>>(new Set());
+  const [storiesLoading, setStoriesLoading] = useState(true);
+  const [storiesError, setStoriesError] = useState(false);
+  const [showStoriesScreen, setShowStoriesScreen] = useState(false);
   
   // Cache de URLs assinadas para imagens
   const [imageUrls, setImageUrls] = useState<Record<string, string>>({});
@@ -246,10 +251,30 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
   };
 
   const loadStories = async () => {
-    const { data } = await supabase.from('stories').select('*').gt('expires_at', new Date().toISOString()).order('created_at', { ascending: true });
+    setStoriesLoading(true);
+    setStoriesError(false);
+    const { data, error } = await supabase.from('stories').select('*').gt('expires_at', new Date().toISOString()).order('created_at', { ascending: true });
+    if (error) {
+      setStoriesError(true);
+      setSeenStoryIds(new Set());
+      setStoriesLoading(false);
+      return;
+    }
     if (data) {
+      const storyIds = data.map((story) => story.id);
+      if (storyIds.length > 0) {
+        const { data: viewedStories, error: viewsError } = await supabase.from('story_views').select('story_id').eq('viewer_id', profile.id).in('story_id', storyIds);
+        setSeenStoryIds(!viewsError && viewedStories ? new Set(viewedStories.map((view) => view.story_id)) : new Set());
+      } else {
+        setSeenStoryIds(new Set());
+      }
       const userIds = [...new Set(data.map(s => s.user_id))];
-      const { data: profiles } = await supabase.from('profiles').select(PROFILE_COLUMNS.publicProfile).in('id', userIds);
+      const { data: profiles } = userIds.length > 0
+        ? await supabase.from('profiles').select(PROFILE_COLUMNS.publicProfile).in('id', userIds)
+        : { data: [] };
+      for (const storyProfile of profiles || []) {
+        if (storyProfile.avatar_path) await loadImageUrl(storyProfile.avatar_path);
+      }
       const myStoriesData = data.filter(s => s.user_id === profile.id);
       setMyStories(myStoriesData.map(s => ({ ...s, profile: profiles?.find(p => p.id === s.user_id) })));
       const others = data.filter(s => s.user_id !== profile.id);
@@ -270,6 +295,7 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
         if (s.profile?.avatar_path) await loadImageUrl(s.profile.avatar_path);
       }
     }
+    setStoriesLoading(false);
   };
 
   // --- LOGICA DO VISUALIZADOR DE STORIES ---
@@ -298,6 +324,25 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
     const firstStory = group.stories[0];
     if (firstStory.unlock_at && new Date(firstStory.unlock_at) > new Date()) { alert('Este story está trancado no tempo. Aguarda mais um pouco.'); return; }
     setActiveGroup(group); setStoryIndex(0);
+  };
+
+  const closeStoryCreator = () => {
+    setShowStoryCreator(false);
+    stopRecording();
+    void loadStories();
+  };
+
+  const handleStoriesBack = () => {
+    if (showStoryCreator) {
+      closeStoryCreator();
+      return;
+    }
+    if (activeGroup) {
+      setActiveGroup(null);
+      setShowViewers(false);
+      if (showStoriesScreen) void loadStoriesRef.current();
+    }
+    else setShowStoriesScreen(false);
   };
 
   const handleGhostReaction = async () => {
@@ -593,10 +638,10 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
             </button>
           ))}
 
-          {onOpenStories && <button type="button" aria-label="Ver todas as stories" onClick={onOpenStories} className="flex shrink-0 snap-start flex-col items-center gap-1.5 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
+          <button type="button" aria-label="Ver todas as stories" onClick={() => setShowStoriesScreen(true)} className="flex shrink-0 snap-start flex-col items-center gap-1.5 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
             <span aria-hidden="true" className="flex h-14 w-14 items-center justify-center rounded-[10px] border-[1.5px] border-cyber-border bg-cyber-green/5 text-cyber-green"><LayoutGrid size={22} strokeWidth={1.8} /></span>
             <span className="max-w-[64px] whitespace-nowrap font-mono text-[11.5px] text-cyber-text-dim">Ver todas</span>
-          </button>}
+          </button>
         </div>
       </div>
 
@@ -698,11 +743,11 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
 
       {/* MODAIS (Mantidos: Story Creator, Story Viewer, Add Friend, Create, Join, Archived) */}
       <AnimatePresence>{showStoryCreator && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={() => { setShowStoryCreator(false); stopRecording(); }}>
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={closeStoryCreator}>
           <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} onClick={(e) => e.stopPropagation()} className="glass clip-hud mx-6 w-full max-w-sm border-cyber-cyan/20 p-6 overflow-y-auto max-h-[90vh]">
             <div className="flex items-center justify-between mb-4">
               <span className="font-mono text-sm tracking-widest text-cyber-cyan">{editingStoryId ? 'EDITAR STORY' : 'CRIAR STORY'}</span>
-              <button onClick={() => { setShowStoryCreator(false); stopRecording(); }} className="text-cyber-text-dim hover:text-cyber-red"><X size={16} /></button>
+              <button onClick={closeStoryCreator} aria-label="Fechar criação de story" className="flex h-11 w-11 items-center justify-center text-cyber-text-dim hover:text-cyber-red"><X size={16} /></button>
             </div>
             <textarea value={storyText} onChange={e => setStoryText(e.target.value)} placeholder="O que estás a pensar?" rows={3} className="w-full bg-transparent border border-cyber-border px-3 py-2 font-mono text-sm text-cyber-text placeholder:text-cyber-text-faint focus:border-cyber-cyan/50 focus:outline-none mb-3" />
             {!isRecording ? (
@@ -767,7 +812,7 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
                   {showViewers ? <button onClick={() => setShowViewers(false)} className="text-white/70 hover:text-white"><EyeOff size={18} /></button> : <button onClick={() => setShowViewers(true)} className="text-white/70 hover:text-white flex items-center gap-1 font-mono text-xs"><Eye size={18} /> {viewersList.length}</button>}
                 </>
               )}
-              <button onClick={() => setActiveGroup(null)} className="text-white/70 hover:text-white"><X size={20} /></button>
+              <button aria-label="Fechar visualizador de stories" onClick={handleStoriesBack} className="flex h-11 w-11 items-center justify-center text-white/70 hover:text-white"><X size={20} /></button>
             </div>
           </div>
           <div className="flex-1 flex items-center justify-center p-4 relative group" onClick={() => { if(!showViewers) handleNextStory(); }}>
@@ -838,6 +883,8 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
       <AnimatePresence>{showCreate && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={() => setShowCreate(false)}><motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} onClick={(e) => e.stopPropagation()} className="glass clip-hud mx-6 max-w-sm border-cyber-green/20 p-6"><p className="mb-4 font-mono text-sm tracking-widest text-cyber-green">NOVO CANAL</p><div className="space-y-2"><button onClick={() => { setShowCreate(false); onCreateChannel(); }} className="clip-hud-sm flex w-full items-center gap-3 border border-cyber-green/30 bg-cyber-green/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-green transition-colors hover:bg-cyber-green/20"><Hash size={16} />CRIAR CANAL</button><button onClick={() => { setShowCreate(false); setShowJoinCode(true); }} className="clip-hud-sm flex w-full items-center gap-3 border border-cyber-cyan/30 bg-cyber-cyan/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-cyan transition-colors hover:bg-cyber-cyan/20"><Lock size={16} />ENTRAR COM CÓDIGO</button></div><button onClick={() => setShowCreate(false)} className="mt-4 block w-full text-center font-mono text-[10px] tracking-widest text-cyber-text-faint transition-colors hover:text-cyber-red">CANCELAR</button></motion.div></motion.div>)}</AnimatePresence>
 
       <AnimatePresence>{showJoinCode && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={() => setShowJoinCode(false)}><motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} onClick={(e) => e.stopPropagation()} className="glass clip-hud mx-6 max-w-sm border-cyber-cyan/20 p-6"><p className="mb-4 font-mono text-sm tracking-widest text-cyber-cyan">ENTRAR COM CÓDIGO</p><input type="text" value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} placeholder="CÓDIGO DO CANAL" maxLength={12} className="mb-4 w-full bg-transparent font-mono text-lg text-cyber-green placeholder-cyber-text-faint focus:outline-none" /><div className="flex gap-3"><button onClick={() => setShowJoinCode(false)} className="clip-hud-sm flex-1 border border-cyber-text-faint/30 px-4 py-3 font-mono text-xs tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-text">CANCELAR</button><button onClick={handleJoinByCode} className="clip-hud-sm flex-1 border border-cyber-cyan/30 bg-cyber-cyan/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-cyan transition-colors hover:bg-cyber-cyan/20">ENTRAR</button></div></motion.div></motion.div>)}</AnimatePresence>
+
+      {showStoriesScreen && <StoriesScreen storyGroups={storyGroups} myStories={myStories} imageUrls={imageUrls} seenStoryIds={seenStoryIds} onBack={handleStoriesBack} onOpenGroup={openStoryGroup} onAddStory={() => { setEditingStoryId(null); setShowStoryCreator(true); }} onOpenMine={() => openStoryGroup({ user_id: profile.id, profile, stories: myStories, has_unseen: false, is_own: true })} isLoading={storiesLoading} hasError={storiesError} />}
 
       <AnimatePresence>{showArchived && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={() => setShowArchived(false)}><motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} onClick={(e) => e.stopPropagation()} className="glass clip-hud mx-6 max-w-sm max-h-[80vh] overflow-y-auto border-cyber-text-faint/20 p-6"><p className="mb-4 font-mono text-sm tracking-widest text-cyber-text-dim">ARQUIVADAS</p>{archivedRooms.length === 0 ? (<p className="py-4 text-center font-mono text-[10px] tracking-widest text-cyber-text-faint">NENHUMA CONVERSA ARQUIVADA</p>) : (<div className="space-y-2">{archivedRooms.map((rm) => { const roomData = (rm as any).rooms; if (!roomData) return null; return (<div key={rm.id} className="flex items-center gap-2"><span className="flex-1 truncate font-mono text-xs text-cyber-text-dim">{roomData.name || roomData.code}</span><button onClick={() => handleUnarchive(roomData.id)} className="font-mono text-[10px] tracking-widest text-cyber-cyan transition-colors hover:text-cyber-green">DESARQUIVAR</button></div>); })}</div>)}<button onClick={() => setShowArchived(false)} className="mt-4 block w-full text-center font-mono text-[10px] tracking-widest text-cyber-text-faint transition-colors hover:text-cyber-red">FECHAR</button></motion.div></motion.div>)}</AnimatePresence>
     </div>
