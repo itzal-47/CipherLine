@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Search, Plus, LogOut, Hash, Lock, Archive, Pin, BellOff, MessageSquare, Settings as SettingsIcon, Trash2, Users, UserPlus, X, Check, Image as ImageIcon, Eye, EyeOff, Volume2, Sparkles, Mic, Square, ChevronLeft, ChevronRight, Zap, Copy } from 'lucide-react';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { Search, Plus, Hash, Lock, Archive, Pin, BellOff, MessageSquare, Settings as SettingsIcon, Trash2, Users, UserPlus, X, Check, Image as ImageIcon, Eye, EyeOff, Volume2, Sparkles, Mic, Square, ChevronLeft, ChevronRight, Zap, Copy } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { encryptText } from '@/lib/crypto';
 import { getImageUrl } from '@/lib/media';
@@ -10,6 +10,9 @@ import { createRoomCrypto } from '@/lib/roomCrypto';
 import { DECRYPT_FAILED, NO_KEY } from '@/lib/cryptoV2';
 import { getRoomSecret } from '@/lib/roomKeys';
 import { SECURE_READS } from '@/lib/flags';
+import { RoomActionMenu } from '@/components/dashboard/RoomActionMenu';
+import { useLongPress } from '@/lib/useLongPress';
+import { ModalShell } from '@/components/ui/ModalShell';
 
 interface DashboardScreenProps {
   profile: UserProfile;
@@ -45,6 +48,13 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
   const [dashboardBgUrl, setDashboardBgUrl] = useState<string | null>(null);
   const [dashBgMode, setDashBgMode] = useState<'default' | 'clean'>('default');
   const [copiedId, setCopiedId] = useState(false);
+  const [roomMenu, setRoomMenu] = useState<{ roomId: string; anchor: DOMRect } | null>(null);
+  const [confirmRoom, setConfirmRoom] = useState<{ id: string; kind: 'leave' | 'delete'; name: string } | null>(null);
+  const [confirmRoomError, setConfirmRoomError] = useState<string | null>(null);
+  const cancelRoomConfirmRef = useRef<HTMLButtonElement>(null);
+
+  const closeRoomMenu = useCallback(() => setRoomMenu(null), []);
+  const openRoomMenu = useCallback((roomId: string, anchor: DOMRect) => setRoomMenu({ roomId, anchor }), []);
 
   // --- AMIGOS E STORIES ---
   const [friends, setFriends] = useState<(Friend & { profile: UserProfile })[]>([]);
@@ -177,7 +187,7 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
   };
 
   const loadMembership = async () => {
-    const { data } = await supabase.from('room_members').select(`*, rooms!inner(id, code, name, is_public, topic, is_permanent, owner_id, avatar_path, is_system_room, crypto_version)`).eq('user_id', profile.id);
+    const { data } = await supabase.from('room_members').select(`*, rooms!inner(id, code, name, is_public, topic, is_permanent, expires_at, owner_id, avatar_path, is_system_room, crypto_version)`).eq('user_id', profile.id);
     if (data) {
       const active = (data as any[]).filter((r) => !r.is_archived);
       const archived = (data as any[]).filter((r) => r.is_archived);
@@ -444,14 +454,12 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
 
   const handleLeaveGroup = async (id: string) => {
     if (isSystemRoom(id)) return;
-    if (!window.confirm('Sair do grupo?')) return;
     await supabase.from('room_members').delete().eq('room_id', id).eq('user_id', profile.id);
     loadMembership();
   };
   const handleDeleteRoom = async (id: string) => {
     if (isSystemRoom(id)) return;
-    if (!window.confirm('Eliminar grupo permanentemente?')) return;
-    try { await supabase.rpc('delete_room_secure', { p_room_id: id }); loadMembership(); } catch { alert('Apenas o criador pode eliminar.'); }
+    try { await supabase.rpc('delete_room_secure', { p_room_id: id }); loadMembership(); return true; } catch { setConfirmRoomError('Apenas o criador pode eliminar.'); return false; }
   };
   const handleJoinByCode = () => { if (joinCode.trim()) { onJoinByCode(joinCode.trim().toUpperCase()); setJoinCode(''); setShowJoinCode(false); } };
 
@@ -622,11 +630,30 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
           {tab !== 'publicos' && tab !== 'amigos' && filteredRooms.map((rm) => {
             const roomData = (rm as any).rooms; if (!roomData) return null; const preview = previews.get(roomData.id);
             return (
-              <RoomItem key={rm.id} name={roomData.name || roomData.code} topic={roomData.topic || ''} lastMessage={preview?.lastMessage || 'sem mensagens'} timestamp={relativeTime(preview?.lastMessageAt || roomData.created_at)} unreadCount={preview?.unreadCount || 0} isPinned={rm.is_pinned} isMuted={rm.is_muted} isPublic={roomData.is_public} isOwner={preview?.isOwner || false} isSystemRoom={preview?.isSystemRoom || false} avatarUrl={roomData.avatar_path ? imageUrls[roomData.avatar_path] : null} onClick={() => handleJoinExisting(rm)} onArchive={() => handleArchive(roomData.id)} onPin={() => handlePin(roomData.id)} onMute={() => handleMute(roomData.id)} onLeave={() => handleLeaveGroup(roomData.id)} onDelete={() => handleDeleteRoom(roomData.id)} />
+              <RoomItem key={rm.id} name={roomData.name || roomData.code} roomId={roomData.id} roomCode={roomData.code} topic={roomData.topic || ''} lastMessage={preview?.lastMessage || 'Sem mensagens'} timestamp={relativeTime(preview?.lastMessageAt || roomData.created_at)} unreadCount={preview?.unreadCount || 0} isPinned={rm.is_pinned} isMuted={rm.is_muted} isPublic={roomData.is_public} isPermanent={roomData.is_permanent} expiresAt={roomData.expires_at} isOwner={preview?.isOwner || false} isSystemRoom={preview?.isSystemRoom || false} avatarUrl={roomData.avatar_path ? imageUrls[roomData.avatar_path] : null} isMenuOpen={roomMenu?.roomId === roomData.id} onOpenMenu={(anchor: DOMRect) => openRoomMenu(roomData.id, anchor)} onClick={() => handleJoinExisting(rm)} onArchive={() => handleArchive(roomData.id)} onPin={() => handlePin(roomData.id)} onMute={() => handleMute(roomData.id)} onLeave={() => { setConfirmRoomError(null); setConfirmRoom({ id: roomData.id, kind: 'leave', name: roomData.name || roomData.code }); }} onDelete={() => { setConfirmRoomError(null); setConfirmRoom({ id: roomData.id, kind: 'delete', name: roomData.name || roomData.code }); }} />
             );
           })}
         </div>
       </div>
+
+      {roomMenu && (() => {
+        const member = rooms.find((room) => (room as any).rooms?.id === roomMenu.roomId);
+        const data = (member as any)?.rooms;
+        const preview = previews.get(roomMenu.roomId);
+        if (!member || !data) return null;
+        return <RoomActionMenu anchor={roomMenu.anchor} roomCode={data.code} isPinned={member.is_pinned} isMuted={member.is_muted} isSystemRoom={!!data.is_system_room} isOwner={preview?.isOwner ?? data.owner_id === profile.id} onClose={closeRoomMenu} onPin={() => handlePin(roomMenu.roomId)} onMute={() => handleMute(roomMenu.roomId)} onArchive={() => handleArchive(roomMenu.roomId)} onLeave={() => handleLeaveGroup(roomMenu.roomId)} onDelete={() => handleDeleteRoom(roomMenu.roomId)} />;
+      })()}
+
+      <ModalShell open={!!confirmRoom} onClose={() => { setConfirmRoom(null); setConfirmRoomError(null); }} title={confirmRoom?.kind === 'delete' ? 'Eliminar sala?' : 'Sair da sala?'} tone="danger" initialFocusRef={cancelRoomConfirmRef} footer={<div className="flex justify-end gap-3"><button ref={cancelRoomConfirmRef} type="button" className="ds-btn-secondary min-w-28" onClick={() => { setConfirmRoom(null); setConfirmRoomError(null); }}>Cancelar</button><button type="button" className="ds-btn-danger min-w-28" onClick={async () => {
+        if (!confirmRoom) return;
+        const current = confirmRoom;
+        setConfirmRoomError(null);
+        if (current.kind === 'leave') { await handleLeaveGroup(current.id); setConfirmRoom(null); }
+        else if (await handleDeleteRoom(current.id)) setConfirmRoom(null);
+      }}>{confirmRoom?.kind === 'delete' ? 'Eliminar' : 'Sair'}</button></div>}>
+        <p className="font-sans text-[15px] leading-relaxed text-cyber-text">{confirmRoom?.kind === 'delete' ? `Vais apagar «${confirmRoom.name}» e todas as mensagens, para todos. Esta ação não pode ser desfeita.` : `Vais sair de «${confirmRoom?.name}» e deixas de ter acesso a ela.`}</p>
+        {confirmRoomError && <p role="alert" className="mt-3 font-sans text-[13px] text-cyber-red">{confirmRoomError}</p>}
+      </ModalShell>
 
       {/* Botão Flutuante do EiVORAK */}
       <motion.button 
@@ -790,58 +817,59 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
   );
 }
 
-function RoomItem(props: any) {
-  const [showActions, setShowActions] = useState(false);
-  const [longPressTimer, setLongPressTimer] = useState<ReturnType<typeof setTimeout> | null>(null);
+interface RoomItemProps {
+  name: string; roomId?: string; roomCode?: string; topic: string; lastMessage: string; timestamp: string; unreadCount: number;
+  isPinned?: boolean; isMuted?: boolean; isPublic?: boolean; isPermanent?: boolean; expiresAt?: string | null;
+  isOwner?: boolean; isSystemRoom?: boolean; avatarUrl?: string | null; isMenuOpen?: boolean;
+  onOpenMenu?: (anchor: DOMRect) => void; onClick: () => void; onArchive?: () => void; onPin?: () => void;
+  onMute?: () => void; onLeave?: () => void; onDelete?: () => void;
+}
 
-  const handleLongPressStart = () => { const t = setTimeout(() => setShowActions(true), 500); setLongPressTimer(t); };
-  const handleLongPressEnd = () => { if (longPressTimer) { clearTimeout(longPressTimer); setLongPressTimer(null); } };
+function RoomItem(props: RoomItemProps) {
+  const reduceMotion = useReducedMotion();
+  const rowRef = useRef<HTMLButtonElement>(null);
+  const wasMenuOpenRef = useRef(false);
+  const longPress = useLongPress({ onLongPress: () => { if (props.onOpenMenu && rowRef.current) props.onOpenMenu(rowRef.current.getBoundingClientRect()); } });
+  useEffect(() => {
+    if (wasMenuOpenRef.current && !props.isMenuOpen) rowRef.current?.focus();
+    wasMenuOpenRef.current = !!props.isMenuOpen;
+  }, [props.isMenuOpen]);
+  const handleClick = () => { if (!longPress.consumeClick()) props.onClick(); };
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (props.onOpenMenu && ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu')) {
+      event.preventDefault();
+      if (rowRef.current) props.onOpenMenu(rowRef.current.getBoundingClientRect());
+    }
+  };
+  const expiresAt = props.expiresAt ? new Date(props.expiresAt).getTime() : null;
+  const remainingMs = expiresAt === null ? null : expiresAt - Date.now();
+  const isExpired = remainingMs !== null && remainingMs <= 0;
+  const expiresSoon = !props.isPermanent && remainingMs !== null && remainingMs > 0 && remainingMs < 24 * 60 * 60 * 1000;
+  const expiryLabel = remainingMs === null ? '' : remainingMs < 60 * 60 * 1000
+    ? `${Math.max(1, Math.ceil(remainingMs / 60000))} min`
+    : `${Math.max(1, Math.ceil(remainingMs / (60 * 60 * 1000)))} h`;
+  const initials = props.name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || props.name.slice(0, 2).toUpperCase();
 
   return (
-    <motion.div layout initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="relative">
-      <div onClick={props.onClick} onContextMenu={(e) => { e.preventDefault(); setShowActions(!showActions); }} onTouchStart={handleLongPressStart} onTouchEnd={handleLongPressEnd} className="clip-hud-sm flex cursor-pointer items-center gap-3 border border-cyber-border bg-cyber-panel/40 px-5 py-4 transition-all hover:border-cyber-green/30 hover:bg-cyber-panel/60">
-        <div className="shrink-0 flex items-center justify-center h-10 w-10 rounded-full bg-cyber-bg border border-cyber-border overflow-hidden">
-          {props.avatarUrl ? (
-            <img src={props.avatarUrl} alt="avatar" className="h-full w-full object-cover" />
-          ) : props.isPublic ? (
-            <Hash size={20} className="text-cyber-cyan" />
-          ) : (
-            <Lock size={20} className="text-cyber-green" />
-          )}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 mb-1">
-            <span className="truncate font-mono text-sm font-bold text-cyber-text">{props.name}</span>
-            {props.isPinned && <Pin size={12} className="shrink-0 text-cyber-amber" />}
-            {props.isMuted && <BellOff size={12} className="shrink-0 text-cyber-text-faint" />}
-          </div>
-          <p className="truncate font-sans text-xs text-cyber-text-dim leading-relaxed">{props.topic || props.lastMessage}</p>
-        </div>
-        <div className="flex shrink-0 flex-col items-end gap-1.5">
-          <span className="font-mono text-[10px] text-cyber-text-faint">{props.timestamp}</span>
-          {props.unreadCount > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-cyber-green/20 px-2 font-mono text-[10px] font-bold text-cyber-green">{props.unreadCount}</span>}
-        </div>
-      </div>
-
-      <AnimatePresence>
-        {showActions && (
-          <motion.div initial={{ opacity: 0, y: -5 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }} className="absolute right-2 top-2 z-20 flex flex-col gap-1 rounded-lg border border-cyber-green/20 bg-cyber-bg/95 p-2 backdrop-blur shadow-xl">
-            <button onClick={() => { props.onPin(); setShowActions(false); }} className="flex items-center gap-2 px-3 py-1.5 font-mono text-[10px] tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-amber"><Pin size={12} /> FIXAR</button>
-            <button onClick={() => { props.onMute(); setShowActions(false); }} className="flex items-center gap-2 px-3 py-1.5 font-mono text-[10px] tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-cyan"><BellOff size={12} /> SILENCIAR</button>
-            {!props.isSystemRoom && (
-              <button onClick={() => { props.onArchive(); setShowActions(false); }} className="flex items-center gap-2 px-3 py-1.5 font-mono text-[10px] tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-text"><Archive size={12} /> ARQUIVAR</button>
-            )}
-
-            {!props.isSystemRoom && (
-              props.isOwner ? (
-                <button onClick={() => { props.onDelete(); setShowActions(false); }} className="flex items-center gap-2 px-3 py-1.5 font-mono text-[10px] tracking-widest text-cyber-red transition-colors hover:bg-cyber-red/10"><Trash2 size={12} /> ELIMINAR GRUPO</button>
-              ) : (
-                <button onClick={() => { props.onLeave(); setShowActions(false); }} className="flex items-center gap-2 px-3 py-1.5 font-mono text-[10px] tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-red"><LogOut size={12} /> SAIR</button>
-              )
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+    <motion.div layout initial={reduceMotion ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="relative">
+      <button ref={rowRef} type="button" {...(props.onOpenMenu ? longPress : {})} onClick={handleClick} onKeyDown={handleKeyDown} data-menu-open={props.isMenuOpen ? 'true' : undefined} aria-label={`${props.name}${props.unreadCount > 0 ? `, ${props.unreadCount} não lidas` : ''}`} className={`ds-room-row flex w-full cursor-pointer items-center gap-3 border-b border-cyber-border text-left transition-colors hover:bg-cyber-panel/50 ${props.isMenuOpen ? 'border-cyber-green/40 bg-cyber-panel-2' : ''} ${isExpired ? 'opacity-60' : ''}`}>
+        <span aria-hidden="true" className={`flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-cyber-green/10 ${isExpired ? 'grayscale' : ''}`}>
+          {props.avatarUrl ? <img src={props.avatarUrl} alt="" className="h-full w-full object-cover" /> : props.isSystemRoom ? <Sparkles size={21} className="text-cyber-magenta" /> : props.isPublic ? <Hash size={21} className="text-cyber-cyan" /> : <span className="font-mono text-[15px] font-medium text-cyber-green">{initials.slice(0, 2)}</span>}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="mb-1 flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-sans text-[15.5px] font-semibold leading-5 text-cyber-text">{props.name}</span>
+            {props.isPinned && <Pin size={12} aria-label="Fixada" className="shrink-0 text-cyber-text-dim" />}
+            {props.isMuted && <BellOff size={12} aria-label="Silenciada" className="shrink-0 text-cyber-text-dim" />}
+          </span>
+          <span className="block truncate font-sans text-[13.5px] leading-5 text-cyber-text-dim">{props.lastMessage || 'Sem mensagens'}</span>
+          {(isExpired || expiresSoon) && <span className={`mt-1 inline-flex ${isExpired ? 'rounded-sm bg-cyber-panel-2 px-2 py-1 font-mono text-[11px] text-cyber-text-dim' : 'ds-chip-amber'}`}>{isExpired ? 'Expirada' : `expira em ${expiryLabel}`}</span>}
+        </span>
+        <span className="flex shrink-0 flex-col items-end gap-1.5">
+          <span className="font-mono text-[11px] text-cyber-text-dim">{props.timestamp}</span>
+          {props.unreadCount > 0 && <span className="flex h-[22px] min-w-[22px] items-center justify-center rounded bg-cyber-green px-1.5 font-mono text-[11.5px] font-semibold text-cyber-bg">{props.unreadCount}</span>}
+        </span>
+      </button>
     </motion.div>
   );
 }
