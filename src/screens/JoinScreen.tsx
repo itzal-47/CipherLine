@@ -19,7 +19,7 @@ interface JoinScreenProps {
     isPermanent: boolean,
     cryptoVersion: 1 | 2,
   ) => void;
-  onExpired: (roomCode: string) => void;
+  onExpired: (roomCode: string, roomId?: string | null, ownerId?: string | null) => void;
   userId?: string;
   initialCode?: string;
   initialSecret?: string | null;
@@ -51,7 +51,8 @@ export function JoinScreen({ nickname, onBack, onChannelJoined, onExpired, userI
     if (roomErr || !roomData || roomData.length === 0) {
       const { data: expiredRoom } = await supabase.rpc('find_room_by_code_any', { p_code: trimmed });
       if (expiredRoom && expiredRoom.length > 0) {
-        onExpired(trimmed);
+        const expired = (expiredRoom as { id?: string; owner_id?: string | null }[])[0];
+        onExpired(trimmed, expired?.id, expired?.owner_id);
         setLoading(false);
         return;
       }
@@ -68,7 +69,7 @@ export function JoinScreen({ nickname, onBack, onChannelJoined, onExpired, userI
       p_room_id: room.id,
     });
     if (wasWiped) {
-      onExpired(trimmed);
+      onExpired(trimmed, room.id, room.owner_id);
       setLoading(false);
       return;
     }
