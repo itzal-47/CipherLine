@@ -6,9 +6,10 @@ import { compressImage } from '@/lib/media';
 interface ImageUploaderProps {
   onSend: (blob: Blob) => void;
   onCancel: () => void;
+  embedded?: boolean;
 }
 
-export function ImageUploader({ onSend, onCancel }: ImageUploaderProps) {
+export function ImageUploader({ onSend, onCancel, embedded = false }: ImageUploaderProps) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [compressedBlob, setCompressedBlob] = useState<Blob | null>(null);
   const [error, setError] = useState('');
@@ -25,7 +26,7 @@ export function ImageUploader({ onSend, onCancel }: ImageUploaderProps) {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      setError('FORMATO INVÁLIDO — SELECIONE UMA IMAGEM');
+      setError('Formato inválido. Escolhe um ficheiro de imagem.');
       return;
     }
 
@@ -36,7 +37,7 @@ export function ImageUploader({ onSend, onCancel }: ImageUploaderProps) {
       setCompressedBlob(blob);
       setPreviewUrl(URL.createObjectURL(blob));
     } catch {
-      setError('FALHA AO PROCESSAR IMAGEM');
+      setError('Não foi possível processar a imagem.');
     } finally {
       setCompressing(false);
     }
@@ -57,24 +58,24 @@ export function ImageUploader({ onSend, onCancel }: ImageUploaderProps) {
   };
 
   return (
-    <div className="glass clip-hud-sm p-4">
+    <div className={embedded ? '' : 'ds-glass rounded-md p-3'}>
       {error && (
-        <div className="mb-3 flex items-center gap-2 font-mono text-xs text-cyber-red glow-red">
+        <div className="mb-3 flex items-center gap-2 font-sans text-[13px] text-cyber-red">
           <AlertCircle size={14} />
           {error}
         </div>
       )}
 
       {compressing && (
-        <div className="py-4 text-center font-mono text-xs text-cyber-cyan/60">
-          PROCESSANDO IMAGEM...
+        <div className="py-4 text-center font-sans text-[13px] text-cyber-cyan/60">
+          A processar imagem…
         </div>
       )}
 
       {previewUrl && !compressing && (
         <div className="flex flex-col gap-3">
           <div className="relative overflow-hidden clip-hud-sm border border-cyber-green/20">
-            <img src={previewUrl} alt="preview" className="max-h-64 w-full object-contain" />
+            <img src={previewUrl} alt="Pré-visualização da imagem" className="max-h-64 w-full object-contain" />
             <motion.div
               className="absolute left-0 top-0 h-full w-0.5 bg-cyber-green/60"
               initial={{ y: '-100%' }}
@@ -85,14 +86,14 @@ export function ImageUploader({ onSend, onCancel }: ImageUploaderProps) {
           <div className="flex gap-3">
             <button
               onClick={handleDiscard}
-              className="clip-hud-sm flex flex-1 items-center justify-center gap-2 border border-cyber-text-faint/30 px-4 py-3 font-mono text-xs tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-red"
+              className="clip-hud-sm flex min-h-11 flex-1 items-center justify-center gap-2 border border-cyber-text-faint/30 px-4 py-3 font-mono text-xs tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-red"
             >
               <X size={14} />
               DESCARTAR
             </button>
             <button
               onClick={handleSend}
-              className="clip-hud-sm flex flex-1 items-center justify-center gap-2 border border-cyber-green/30 bg-cyber-green/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-green transition-colors hover:bg-cyber-green/20"
+              className="clip-hud-sm flex min-h-11 flex-1 items-center justify-center gap-2 border border-cyber-green/30 bg-cyber-green/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-green transition-colors hover:bg-cyber-green/20"
             >
               <Send size={14} />
               ENVIAR
@@ -105,10 +106,10 @@ export function ImageUploader({ onSend, onCancel }: ImageUploaderProps) {
         <div className="flex flex-col items-center gap-3">
           <button
             onClick={() => fileInputRef.current?.click()}
-            className="clip-hud-sm flex items-center gap-2 border border-cyber-cyan/30 bg-cyber-cyan/10 px-6 py-3 font-mono text-xs tracking-widest text-cyber-cyan transition-colors hover:bg-cyber-cyan/20"
+            className="clip-hud-sm flex min-h-11 items-center gap-2 border border-cyber-cyan/30 bg-cyber-cyan/10 px-6 py-3 font-mono text-xs tracking-widest text-cyber-cyan transition-colors hover:bg-cyber-cyan/20"
           >
             <ImageIcon size={14} />
-            SELECIONAR IMAGEM
+            Escolher ficheiro
           </button>
           <input
             ref={fileInputRef}
@@ -117,12 +118,13 @@ export function ImageUploader({ onSend, onCancel }: ImageUploaderProps) {
             onChange={handleFileSelect}
             className="hidden"
           />
-          <button
+          {!embedded && <button
+            type="button"
             onClick={onCancel}
-            className="font-mono text-[10px] tracking-widest text-cyber-text-faint transition-colors hover:text-cyber-red"
+            className="flex min-h-11 items-center justify-center px-3 font-sans text-[13px] text-cyber-text-faint transition-colors hover:text-cyber-red"
           >
-            CANCELAR
-          </button>
+            Cancelar
+          </button>}
         </div>
       )}
     </div>

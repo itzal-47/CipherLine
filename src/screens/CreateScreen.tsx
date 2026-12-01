@@ -253,9 +253,7 @@ export function CreateScreen({ nickname, onBack, onChannelCreated, isGuest, user
             </motion.div>
           </motion.div>
 
-          {showInvite && createdCryptoVersion === 2 && getRoomSecret(roomCode) && (
-            <InviteSheet roomCode={roomCode} secret={getRoomSecret(roomCode)!} onClose={() => setShowInvite(false)} />
-          )}
+          <InviteSheet open={showInvite && createdCryptoVersion === 2 && !!getRoomSecret(roomCode)} roomCode={roomCode} secret={getRoomSecret(roomCode) ?? ''} onClose={() => setShowInvite(false)} />
         </motion.div>
       </div>
     );

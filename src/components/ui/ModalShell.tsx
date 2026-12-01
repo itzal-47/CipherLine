@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { X } from 'lucide-react';
 
+const modalStack: string[] = [];
+
 interface ModalShellProps {
   open: boolean; onClose: () => void; title: string; icon?: React.ReactNode;
   tone?: 'default' | 'danger' | 'ai'; children: React.ReactNode; footer?: React.ReactNode;
@@ -11,6 +13,7 @@ interface ModalShellProps {
 
 export function ModalShell({ open, onClose, title, icon, tone = 'default', children, footer, dismissible = true, size = 'sm', initialFocusRef }: ModalShellProps) {
   const titleId = useId();
+  const modalId = useId();
   const panelRef = useRef<HTMLElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
@@ -29,10 +32,14 @@ export function ModalShell({ open, onClose, title, icon, tone = 'default', child
   useEffect(() => {
     if (!open) return;
     openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    modalStack.push(modalId);
     return () => {
-      if (openerRef.current?.isConnected) openerRef.current.focus();
+      const wasTop = modalStack[modalStack.length - 1] === modalId;
+      const index = modalStack.lastIndexOf(modalId);
+      if (index !== -1) modalStack.splice(index, 1);
+      if (wasTop && openerRef.current?.isConnected) openerRef.current.focus();
     };
-  }, [open]);
+  }, [open, modalId]);
 
   useEffect(() => {
     if (!open) return;
@@ -40,6 +47,7 @@ export function ModalShell({ open, onClose, title, icon, tone = 'default', child
     const bodyFocusables = Array.from(panel?.querySelectorAll<HTMLElement>('.ds-modal-body button:not([disabled]), .ds-modal-body input:not([disabled]), .ds-modal-body select:not([disabled]), .ds-modal-body textarea:not([disabled]), .ds-modal-body a[href], footer button:not([disabled]), footer input:not([disabled]), footer select:not([disabled]), footer textarea:not([disabled]), footer a[href]') ?? []);
     (initialFocusRef?.current || bodyFocusables[0] || panel)?.focus();
     const keydown = (event: KeyboardEvent) => {
+      if (modalStack[modalStack.length - 1] !== modalId) return;
       if (event.key === 'Escape' && dismissible) { event.preventDefault(); onCloseRef.current(); return; }
       if (event.key !== 'Tab' || !panelRef.current) return;
       const targets = Array.from(panelRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'));
@@ -50,7 +58,7 @@ export function ModalShell({ open, onClose, title, icon, tone = 'default', child
     };
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
-  }, [open, dismissible]);
+  }, [open, dismissible, modalId]);
 
   const toneClass = tone === 'danger' ? 'text-cyber-red' : tone === 'ai' ? 'text-cyber-magenta' : 'text-cyber-green';
   const enter = reduceMotion ? false : isDesktop ? { opacity: 0, scale: 0.97 } : { y: '100%', opacity: 0 };
