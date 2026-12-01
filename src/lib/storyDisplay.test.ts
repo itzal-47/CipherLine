@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StoryGroup } from '@/types';
-import { formatActiveStoriesCount, formatStoryAge, formatStoryTimeLeft, getStoryGroupTimes, splitStoryGroupsBySeen } from './storyDisplay';
+import { formatActiveStoriesCount, formatMyStoriesCount, formatStoryAge, formatStoryTimeLeft, getStoryGroupTimes, splitStoryGroupsBySeen } from './storyDisplay';
 
 const group = (ids: string[], createdAt = '2026-12-01T08:00:00.000Z', expiresAt = '2026-12-02T08:00:00.000Z'): StoryGroup => ({
   user_id: 'user-1', profile: { id: 'user-1', nickname: 'Ana' } as StoryGroup['profile'],
@@ -19,6 +19,12 @@ describe('story display helpers', () => {
   it('pluralizes the active count', () => {
     expect(formatActiveStoriesCount(0)).toBe('0 ativas, desaparecem em 24 h');
     expect(formatActiveStoriesCount(1)).toBe('1 ativa, desaparece em 24 h');
+  });
+
+  it('pluralizes the count on my stories card', () => {
+    expect(formatMyStoriesCount(0)).toBe('0 ativas');
+    expect(formatMyStoriesCount(1)).toBe('1 ativa');
+    expect(formatMyStoriesCount(2)).toBe('2 ativas');
   });
 
   it('uses newest creation and nearest expiry for each group', () => {

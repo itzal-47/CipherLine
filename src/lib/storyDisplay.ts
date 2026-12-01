@@ -16,6 +16,10 @@ export function formatActiveStoriesCount(count: number): string {
     : `${count} ativas, desaparecem em 24 h`;
 }
 
+export function formatMyStoriesCount(count: number): string {
+  return `${count} ${count === 1 ? 'ativa' : 'ativas'}`;
+}
+
 export function getStoryGroupTimes(group: StoryGroup, now = Date.now()): { age: string; timeLeft: string } {
   const newestStory = group.stories.reduce((latest, story) =>
     new Date(story.created_at).getTime() > new Date(latest.created_at).getTime() ? story : latest,

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, Plus } from 'lucide-react';
 import { motion, useReducedMotion } from 'framer-motion';
 import type { Story, StoryGroup } from '@/types';
-import { formatActiveStoriesCount, getStoryGroupTimes, splitStoryGroupsBySeen } from '@/lib/storyDisplay';
+import { formatActiveStoriesCount, formatMyStoriesCount, getStoryGroupTimes, splitStoryGroupsBySeen } from '@/lib/storyDisplay';
 
 interface StoriesScreenProps {
   storyGroups: StoryGroup[];
@@ -82,7 +82,7 @@ export function StoriesScreen({ storyGroups, myStories, imageUrls, seenStoryIds,
             </button>
             {myStories.length > 0 && <button type="button" aria-label={`Ver as tuas ${myStories.length} stories`} onClick={onOpenMine} className="ds-glass flex min-h-[112px] items-center gap-3 rounded-lg p-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyber-green">
               <span aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-cyber-green/50 bg-cyber-panel font-sans text-sm font-semibold text-cyber-text">{profileAvatar(myStories, imageUrls)}</span>
-              <span className="min-w-0"><span className="block font-sans text-sm font-medium text-cyber-text">As tuas stories</span><span className="font-mono text-[11px] text-cyber-text-dim">{myStories.length} ativas</span></span>
+              <span className="min-w-0"><span className="block font-sans text-sm font-medium text-cyber-text">As tuas stories</span><span className="font-mono text-[11px] text-cyber-text-dim">{formatMyStoriesCount(myStories.length)}</span></span>
             </button>}
           </div>
         </section>
