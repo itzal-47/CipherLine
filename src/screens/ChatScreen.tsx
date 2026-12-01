@@ -911,6 +911,10 @@ export function ChatScreen({ roomId, roomCode, participantId, participantSecret,
   const handleVoltar = async () => { 
     await unsubscribeFromPush(participantId).catch(() => {}); 
     try { await leaveRoomSecure(participantId, participantSecret); } catch { /* Silencia o erro 400 */ } 
+    try {
+      const { error } = await supabase.rpc('mark_room_read', { p_room_id: roomId });
+      if (error) { /* O regresso ao painel não depende da marcação. */ }
+    } catch { /* O regresso ao painel não depende da marcação. */ }
     onLeave(); 
   };
   const handleSairDefinitivamente = async () => {
