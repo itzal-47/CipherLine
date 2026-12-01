@@ -35,7 +35,7 @@ export function RoomActionMenu(props: RoomActionMenuProps) {
       setPosition({ top: next.top + (visualViewport?.offsetTop ?? 0), left: next.left + (visualViewport?.offsetLeft ?? 0) });
     };
     updatePosition();
-    firstItemRef.current?.focus();
+    firstItemRef.current?.focus({ preventScroll: true });
     const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); onClose(); } };
     const closeOnScroll = (event: Event) => { if (event.target instanceof Node && menu.contains(event.target)) return; onClose(); };
     window.addEventListener('keydown', closeOnEscape);
@@ -72,7 +72,7 @@ export function RoomActionMenu(props: RoomActionMenuProps) {
   );
 
   return createPortal(<>
-    <button type="button" aria-label="Fechar menu da sala" className="ds-menu-backdrop fixed inset-0 z-[1098]" onClick={props.onClose} />
+    <button type="button" aria-label="Fechar menu da sala" className="ds-menu-backdrop fixed inset-0 z-[1098]" onClick={props.onClose} onContextMenu={(event) => event.preventDefault()} />
     <div ref={menuRef} role="menu" aria-label="Acções da sala" onKeyDown={navigate} className="ds-menu fixed z-[1099]" style={{ top: position.top, left: position.left, width: 248 }}>
       {item(props.isPinned ? 'Desafixar' : 'Fixar', props.isPinned ? <PinOff size={18} aria-hidden="true" /> : <Pin size={18} aria-hidden="true" />, props.onPin, firstItemRef)}
       {item(props.isMuted ? 'Ativar som' : 'Silenciar', props.isMuted ? <Bell size={18} aria-hidden="true" /> : <BellOff size={18} aria-hidden="true" />, props.onMute)}
