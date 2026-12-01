@@ -16,6 +16,7 @@ import { ModalShell } from '@/components/ui/ModalShell';
 import { SunSettingsIcon } from '@/components/ui/icons';
 import { StoriesScreen } from '@/components/dashboard/StoriesScreen';
 import { shouldShowRoom } from '@/lib/roomVisibility';
+import { formatUnreadCount, getUnreadMenuLabel, mergeUnreadCounts, type RoomUnreadState, type UnreadCountRow } from '@/lib/unread';
 
 interface DashboardScreenProps {
   profile: UserProfile;
@@ -31,7 +32,7 @@ type Tab = 'recentes' | 'publicos' | 'grupos' | 'privado' | 'amigos';
 
 interface RoomPreview {
   roomId: string; roomCode: string; roomName: string; lastMessage: string; lastMessageAt: string;
-  unreadCount: number; isArchived: boolean; isPinned: boolean; isMuted: boolean; isPublic: boolean; isPrivate: boolean; topic: string | null; isOwner: boolean;
+  isArchived: boolean; isPinned: boolean; isMuted: boolean; isPublic: boolean; isPrivate: boolean; topic: string | null; isOwner: boolean;
   avatarPath: string | null;
   isSystemRoom: boolean;
 }
@@ -45,6 +46,8 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
   const [rooms, setRooms] = useState<RoomMember[]>([]);
   const [publicRooms, setPublicRooms] = useState<PublicRoom[]>([]);
   const [previews, setPreviews] = useState<Map<string, RoomPreview>>(new Map());
+  const [unreadStates, setUnreadStates] = useState<Map<string, RoomUnreadState>>(new Map());
+  const [unreadActionError, setUnreadActionError] = useState<string | null>(null);
   const [archivedRooms, setArchivedRooms] = useState<RoomMember[]>([]);
   const [showArchived, setShowArchived] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -216,6 +219,50 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
       }
     }
     setLoading(false);
+  };
+
+  const loadUnreadCounts = useCallback(async () => {
+    try {
+      const { data, error } = await supabase.rpc('get_unread_counts');
+      if (error || !data) return;
+      setUnreadStates((previous) => {
+        const current = Array.from(previous, ([roomId, state]) => ({ ...state, roomId }));
+        const rows = data as UnreadCountRow[];
+        const merged = mergeUnreadCounts(current, rows);
+        const knownRoomIds = new Set(merged.map((room) => room.roomId));
+        for (const row of rows) {
+          if (!knownRoomIds.has(row.room_id)) {
+            merged.push({ roomId: row.room_id, unreadCount: Math.max(0, Number(row.unread_count) || 0), markedUnread: Boolean(row.marked_unread) });
+          }
+        }
+        return new Map(merged.map((room) => [room.roomId, room]));
+      });
+    } catch {
+      // Mantém as contagens locais quando a ligação falha.
+    }
+  }, []);
+
+  const updateUnreadState = (roomId: string, next: RoomUnreadState) => {
+    setUnreadStates((previous) => new Map(previous).set(roomId, next));
+  };
+
+  const handleToggleUnread = async (roomId: string) => {
+    const current = unreadStates.get(roomId) ?? { roomId, unreadCount: 0, markedUnread: false };
+    const markRead = getUnreadMenuLabel(current.unreadCount, current.markedUnread) === 'Marcar como lida';
+    const next = { roomId, unreadCount: 0, markedUnread: !markRead };
+    updateUnreadState(roomId, next);
+    setUnreadActionError(null);
+    try {
+      const { error } = await supabase.rpc(markRead ? 'mark_room_read' : 'mark_room_unread', { p_room_id: roomId });
+      if (error) {
+        updateUnreadState(roomId, current);
+        setUnreadActionError('Não foi possível actualizar o estado de leitura. Tenta novamente.');
+      }
+    } catch {
+      updateUnreadState(roomId, current);
+      setUnreadActionError('Não foi possível actualizar o estado de leitura. Tenta novamente.');
+    }
+    window.setTimeout(() => setUnreadActionError(null), 3000);
   };
 
   const loadPublicRooms = async () => {
@@ -419,7 +466,7 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
       }
       map.set(roomData.id, {
         roomId: roomData.id, roomCode: roomData.code, roomName: roomData.name || roomData.code,
-        lastMessage: previewText, lastMessageAt: previewTime, unreadCount: 0, isArchived: rm.is_archived, isPinned: rm.is_pinned, isMuted: rm.is_muted,
+        lastMessage: previewText, lastMessageAt: previewTime, isArchived: rm.is_archived, isPinned: rm.is_pinned, isMuted: rm.is_muted,
         isPublic: roomData.is_public, isPrivate: !roomData.is_public, topic: roomData.topic, isOwner: roomData.owner_id === profile.id,
         avatarPath: roomData.avatar_path || null,
         isSystemRoom: roomData.is_system_room || false,
@@ -429,6 +476,20 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
   }, [rooms, archivedRooms, profile.id]);
 
   useEffect(() => { loadPreviews(); }, [loadPreviews]);
+
+  const roomListKey = [...rooms, ...archivedRooms].map((room) => room.room_id).join(',');
+  useEffect(() => {
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void loadUnreadCounts();
+    };
+    refreshWhenVisible();
+    const interval = window.setInterval(refreshWhenVisible, 30_000);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
+  }, [loadUnreadCounts, roomListKey]);
 
   // Sincroniza refs do realtime com as versoes mais recentes das funcoes/estado.
   // Sem dependency array: corre a cada render (barato, sem setState). Isto
@@ -492,7 +553,17 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
       alert('Falha ao entrar na sala. Tenta novamente.');
     }
   };
-  const handleJoinExisting = (rm: RoomMember) => { const r = (rm as any).rooms; if (r) onJoinRoom(r.code, r.id, r.is_permanent, r.owner_id ?? null); };
+  const handleJoinExisting = (rm: RoomMember) => {
+    const r = (rm as any).rooms;
+    if (!r) return;
+    void (async () => {
+      try {
+        const { error } = await supabase.rpc('mark_room_read', { p_room_id: r.id });
+        if (!error) updateUnreadState(r.id, { roomId: r.id, unreadCount: 0, markedUnread: false });
+      } catch { /* A entrada na sala não depende da marcação de leitura. */ }
+    })();
+    onJoinRoom(r.code, r.id, r.is_permanent, r.owner_id ?? null);
+  };
 
   const handleArchive = async (id: string) => {
     if (isSystemRoom(id)) return;
@@ -575,6 +646,7 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
 
   return (
     <div className={`relative flex h-full flex-col bg-cyber-bg transition-all duration-500 ${isGlitching ? 'invert hue-rotate-180 scale-105' : ''} ${focusMode ? 'grayscale-[50%]' : ''}`}>
+      {unreadActionError && <p role="status" className="absolute bottom-[calc(16px+env(safe-area-inset-bottom))] left-4 right-4 z-[1200] rounded border border-cyber-border bg-cyber-panel px-3 py-2 font-sans text-[12px] text-cyber-text">{unreadActionError}</p>}
 
       {/* BACKGROUND DO DASHBOARD */}
       {dashboardBgUrl && (
@@ -710,7 +782,7 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
           {tab !== 'publicos' && tab !== 'amigos' && filteredRooms.map((rm) => {
             const roomData = (rm as any).rooms; if (!roomData) return null; const preview = previews.get(roomData.id);
             return (
-              <RoomItem key={rm.id} name={roomData.name || roomData.code} roomId={roomData.id} roomCode={roomData.code} topic={roomData.topic || ''} lastMessage={preview?.lastMessage || 'Sem mensagens'} timestamp={relativeTime(preview?.lastMessageAt || roomData.created_at)} unreadCount={preview?.unreadCount || 0} isPinned={rm.is_pinned} isMuted={rm.is_muted} isPublic={roomData.is_public} isPermanent={roomData.is_permanent} expiresAt={roomData.expires_at} isOwner={preview?.isOwner || false} isSystemRoom={preview?.isSystemRoom || false} avatarUrl={roomData.avatar_path ? imageUrls[roomData.avatar_path] : null} isMenuOpen={roomMenu?.roomId === roomData.id} onOpenMenu={(anchor: DOMRect) => openRoomMenu(roomData.id, anchor)} onClick={() => handleJoinExisting(rm)} onArchive={() => handleArchive(roomData.id)} onPin={() => handlePin(roomData.id)} onMute={() => handleMute(roomData.id)} onLeave={() => { setConfirmRoomError(null); setConfirmRoom({ id: roomData.id, kind: 'leave', name: roomData.name || roomData.code }); }} onDelete={() => { setConfirmRoomError(null); setConfirmRoom({ id: roomData.id, kind: 'delete', name: roomData.name || roomData.code }); }} />
+              <RoomItem key={rm.id} name={roomData.name || roomData.code} roomId={roomData.id} roomCode={roomData.code} topic={roomData.topic || ''} lastMessage={preview?.lastMessage || 'Sem mensagens'} timestamp={relativeTime(preview?.lastMessageAt || roomData.created_at)} unreadCount={unreadStates.get(roomData.id)?.unreadCount ?? 0} markedUnread={unreadStates.get(roomData.id)?.markedUnread ?? false} isPinned={rm.is_pinned} isMuted={rm.is_muted} isPublic={roomData.is_public} isPermanent={roomData.is_permanent} expiresAt={roomData.expires_at} isOwner={preview?.isOwner || false} isSystemRoom={preview?.isSystemRoom || false} avatarUrl={roomData.avatar_path ? imageUrls[roomData.avatar_path] : null} isMenuOpen={roomMenu?.roomId === roomData.id} onOpenMenu={(anchor: DOMRect) => openRoomMenu(roomData.id, anchor)} onClick={() => handleJoinExisting(rm)} onArchive={() => handleArchive(roomData.id)} onPin={() => handlePin(roomData.id)} onMute={() => handleMute(roomData.id)} onLeave={() => { setConfirmRoomError(null); setConfirmRoom({ id: roomData.id, kind: 'leave', name: roomData.name || roomData.code }); }} onDelete={() => { setConfirmRoomError(null); setConfirmRoom({ id: roomData.id, kind: 'delete', name: roomData.name || roomData.code }); }} />
             );
           })}
         </div>
@@ -721,7 +793,8 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
         const data = (member as any)?.rooms;
         const preview = previews.get(roomMenu.roomId);
         if (!member || !data) return null;
-        return <RoomActionMenu anchor={roomMenu.anchor} roomCode={data.code} isPinned={member.is_pinned} isMuted={member.is_muted} isSystemRoom={!!data.is_system_room} isOwner={preview?.isOwner ?? data.owner_id === profile.id} onClose={closeRoomMenu} onPin={() => handlePin(roomMenu.roomId)} onMute={() => handleMute(roomMenu.roomId)} onArchive={() => handleArchive(roomMenu.roomId)} onLeave={() => handleLeaveGroup(roomMenu.roomId)} onDelete={() => handleDeleteRoom(roomMenu.roomId)} />;
+        const unread = unreadStates.get(roomMenu.roomId) ?? { unreadCount: 0, markedUnread: false };
+        return <RoomActionMenu anchor={roomMenu.anchor} roomCode={data.code} unreadCount={unread.unreadCount} markedUnread={unread.markedUnread} isPinned={member.is_pinned} isMuted={member.is_muted} isSystemRoom={!!data.is_system_room} isOwner={preview?.isOwner ?? data.owner_id === profile.id} onToggleUnread={() => handleToggleUnread(roomMenu.roomId)} onClose={closeRoomMenu} onPin={() => handlePin(roomMenu.roomId)} onMute={() => handleMute(roomMenu.roomId)} onArchive={() => handleArchive(roomMenu.roomId)} onLeave={() => handleLeaveGroup(roomMenu.roomId)} onDelete={() => handleDeleteRoom(roomMenu.roomId)} />;
       })()}
 
       <ModalShell open={!!confirmRoom} onClose={() => { setConfirmRoom(null); setConfirmRoomError(null); }} title={confirmRoom?.kind === 'delete' ? 'Eliminar sala?' : 'Sair da sala?'} tone="danger" initialFocusRef={cancelRoomConfirmRef} footer={<div className="flex justify-end gap-3"><button ref={cancelRoomConfirmRef} type="button" className="ds-btn-secondary min-w-28" onClick={() => { setConfirmRoom(null); setConfirmRoomError(null); }}>Cancelar</button><button type="button" className="ds-btn-danger min-w-28" onClick={async () => {
@@ -895,7 +968,7 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
 }
 
 interface RoomItemProps {
-  name: string; roomId?: string; roomCode?: string; topic: string; lastMessage: string; timestamp: string; unreadCount: number;
+  name: string; roomId?: string; roomCode?: string; topic: string; lastMessage: string; timestamp: string; unreadCount: number; markedUnread?: boolean;
   isPinned?: boolean; isMuted?: boolean; isPublic?: boolean; isPermanent?: boolean; expiresAt?: string | null;
   isOwner?: boolean; isSystemRoom?: boolean; avatarUrl?: string | null; isMenuOpen?: boolean;
   onOpenMenu?: (anchor: DOMRect) => void; onClick: () => void; onArchive?: () => void; onPin?: () => void;
@@ -927,6 +1000,7 @@ function RoomItem(props: RoomItemProps) {
     ? `${Math.max(1, Math.ceil(remainingMs / 60000))} min`
     : `${Math.max(1, Math.ceil(remainingMs / (60 * 60 * 1000)))} h`;
   const initials = props.name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || props.name.slice(0, 2).toUpperCase();
+  const hasUnread = props.unreadCount > 0 || !!props.markedUnread;
 
   return (
     <motion.div layout initial={reduceMotion ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="relative">
@@ -936,16 +1010,17 @@ function RoomItem(props: RoomItemProps) {
         </span>
         <span className="min-w-0 flex-1">
           <span className="mb-1 flex min-w-0 items-center gap-1.5">
-            <span className="truncate font-sans text-[15.5px] font-semibold leading-5 text-cyber-text">{props.name}</span>
+            <span className={`truncate font-sans text-[15.5px] leading-5 text-cyber-text ${hasUnread ? 'font-bold' : 'font-semibold'}`}>{props.name}</span>
             {props.isPinned && <span title="Fixada" className="shrink-0"><Pin size={12} aria-label="Fixada" className="text-cyber-text-dim" /></span>}
             {props.isMuted && <span title="Silenciada" className="shrink-0"><BellOff size={12} aria-label="Silenciada" className="text-cyber-text-dim" /></span>}
           </span>
-          <span className="block truncate font-sans text-[13.5px] leading-5 text-cyber-text-dim">{props.lastMessage || 'Sem mensagens'}</span>
+          <span className={`block truncate font-sans text-[13.5px] leading-5 ${hasUnread ? 'font-semibold text-cyber-text' : 'text-cyber-text-dim'}`}>{props.lastMessage || 'Sem mensagens'}</span>
           {(isExpired || expiresSoon) && <span className={`mt-1 inline-flex ${isExpired ? 'rounded-sm bg-cyber-panel-2 px-2 py-1 font-mono text-[11px] text-cyber-text-dim' : 'ds-chip-amber'}`}>{isExpired ? 'Expirada' : `expira em ${expiryLabel}`}</span>}
         </span>
         <span className="flex shrink-0 flex-col items-end gap-1.5">
           <span className="font-mono text-[11px] text-cyber-text-dim">{props.timestamp}</span>
-          {props.unreadCount > 0 && <span className="flex h-[22px] min-w-[22px] items-center justify-center rounded bg-cyber-green px-1.5 font-mono text-[11.5px] font-semibold text-cyber-bg"><span aria-hidden="true">{props.unreadCount}</span><span className="sr-only">{props.unreadCount} não lidas</span></span>}
+          {props.unreadCount > 0 && <span className={`flex h-[22px] min-w-[22px] items-center justify-center rounded px-1.5 font-mono text-[11.5px] font-semibold ${props.isMuted ? 'bg-cyber-panel-2 text-cyber-text-dim' : 'bg-cyber-green text-cyber-bg'}`}><span aria-hidden="true">{formatUnreadCount(props.unreadCount)}</span><span className="sr-only">{props.unreadCount} não lidas</span></span>}
+          {props.unreadCount === 0 && props.markedUnread && <span className="flex h-[22px] min-w-[22px] items-center justify-center"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-cyber-green" /><span className="sr-only">Marcada como não lida</span></span>}
         </span>
       </button>
     </motion.div>

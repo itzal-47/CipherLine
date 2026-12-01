@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Archive, BellOff, Bell, Check, Copy, LogOut, Pin, PinOff, Trash2 } from 'lucide-react';
+import { Archive, BellOff, Bell, Check, Circle, Copy, LogOut, Pin, PinOff, Trash2 } from 'lucide-react';
 import { computeMenuPosition } from '@/lib/menuPosition';
+import { getUnreadMenuLabel } from '@/lib/unread';
 
 interface RoomActionMenuProps {
   anchor: DOMRect;
   roomCode: string;
+  unreadCount: number;
+  markedUnread: boolean;
   isPinned: boolean;
   isMuted: boolean;
   isSystemRoom: boolean;
   isOwner: boolean;
   onClose: () => void;
+  onToggleUnread: () => void;
   onPin: () => void;
   onMute: () => void;
   onArchive: () => void;
@@ -74,7 +78,8 @@ export function RoomActionMenu(props: RoomActionMenuProps) {
   return createPortal(<>
     <button type="button" aria-label="Fechar menu da sala" className="ds-menu-backdrop fixed inset-0 z-[1098]" onClick={props.onClose} onContextMenu={(event) => event.preventDefault()} />
     <div ref={menuRef} role="menu" aria-label="Acções da sala" onKeyDown={navigate} className="ds-menu fixed z-[1099]" style={{ top: position.top, left: position.left, width: 248 }}>
-      {item(props.isPinned ? 'Desafixar' : 'Fixar', props.isPinned ? <PinOff size={18} aria-hidden="true" /> : <Pin size={18} aria-hidden="true" />, props.onPin, firstItemRef)}
+      {item(getUnreadMenuLabel(props.unreadCount, props.markedUnread), props.unreadCount > 0 || props.markedUnread ? <Check size={18} aria-hidden="true" /> : <Circle size={18} aria-hidden="true" />, props.onToggleUnread, firstItemRef)}
+      {item(props.isPinned ? 'Desafixar' : 'Fixar', props.isPinned ? <PinOff size={18} aria-hidden="true" /> : <Pin size={18} aria-hidden="true" />, props.onPin)}
       {item(props.isMuted ? 'Ativar som' : 'Silenciar', props.isMuted ? <Bell size={18} aria-hidden="true" /> : <BellOff size={18} aria-hidden="true" />, props.onMute)}
       {!props.isSystemRoom && item('Arquivar', <Archive size={18} aria-hidden="true" />, props.onArchive)}
       <button type="button" role="menuitem" className="ds-menu-item" onClick={() => void copyCode()}>
