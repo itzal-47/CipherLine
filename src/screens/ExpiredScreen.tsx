@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { Clock, Plus, AlertTriangle } from 'lucide-react';
 import { ModalShell } from '@/components/ui/ModalShell';
 
@@ -15,6 +15,7 @@ interface ExpiredScreenProps {
 }
 
 export function ExpiredScreen({ roomCode, roomId, ownerId, userId, onCreateNew, onBack, onLeaveRoom, onDeleteRoom }: ExpiredScreenProps) {
+  const reduceMotion = useReducedMotion();
   const [confirmAction, setConfirmAction] = useState<'leave' | 'delete' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
@@ -51,45 +52,42 @@ export function ExpiredScreen({ roomCode, roomId, ownerId, userId, onCreateNew, 
   return (
     <div className="flex h-full flex-col items-center justify-center px-6 py-6">
       <motion.div
-        initial={{ opacity: 0, scale: 0.9 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.5 }}
+        initial={reduceMotion ? false : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: reduceMotion ? 0 : 0.16 }}
         className="w-full max-w-sm text-center"
       >
-        <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
-          <Clock size={48} aria-hidden="true" className="mx-auto mb-6 text-cyber-amber" style={{ filter: 'drop-shadow(0 0 8px rgba(255,170,0,0.4))' }} />
-        </motion.div>
+        <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-cyber-amber/10">
+          <Clock size={40} aria-hidden="true" className="text-cyber-amber" />
+        </div>
 
-        <h2 className="mb-2 font-mono text-2xl font-bold tracking-[0.15em] text-cyber-amber" style={{ textShadow: '0 0 8px rgba(255,170,0,0.4)' }}>
+        <h2 className="mb-2 font-sans text-2xl font-semibold text-cyber-text">
           Sala expirada
         </h2>
 
-        <p className="mb-1 font-mono text-xs tracking-widest text-cyber-text-dim">
-          A sala <span className="text-cyber-amber">{roomCode}</span>
-        </p>
-        <p className="mb-6 font-mono text-xs tracking-widest text-cyber-text-dim">
-          já não está disponível.
+        <p className="mb-6 font-sans text-[15px] leading-relaxed text-cyber-text-dim">
+          A sala <span className="font-mono text-cyber-text">{roomCode}</span> já não está disponível.
         </p>
 
         <div className="flex flex-col gap-3">
-          <button type="button" onClick={onCreateNew} className="clip-hud-sm flex min-h-11 items-center justify-center gap-2 border border-cyber-green/30 bg-cyber-green/5 px-6 py-3 font-mono text-sm font-bold tracking-widest text-cyber-green transition-colors hover:bg-cyber-green/10 hover:shadow-[0_0_20px_rgba(0,255,157,0.2)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
+          <button type="button" onClick={onCreateNew} className="ds-btn-primary flex min-h-12 w-full items-center justify-center gap-2 font-sans text-[15px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
             <Plus size={16} aria-hidden="true" /> Criar nova sala
           </button>
 
           {isOwner ? (
-            <button type="button" onClick={() => { setActionError(null); setConfirmAction('delete'); }} className="flex min-h-11 items-center justify-center gap-2 rounded border border-cyber-red/40 px-4 py-3 font-mono text-sm font-semibold text-cyber-red hover:bg-cyber-red/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-red">
+            <button type="button" onClick={() => { setActionError(null); setConfirmAction('delete'); }} className="ds-btn-danger flex min-h-12 w-full items-center justify-center gap-2 font-sans text-[15px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-red">
               <AlertTriangle size={16} aria-hidden="true" /> Eliminar sala
             </button>
           ) : (
             <>
-              <button type="button" onClick={() => { setActionError(null); setConfirmAction('leave'); }} className="flex min-h-11 items-center justify-center rounded border border-cyber-border px-4 py-3 font-mono text-sm text-cyber-text hover:bg-cyber-panel focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
+              <button type="button" onClick={() => { setActionError(null); setConfirmAction('leave'); }} className="ds-btn-secondary flex min-h-12 w-full items-center justify-center font-sans text-[15px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
                 Sair da sala
               </button>
-              {ownerId === null && <p className="font-sans text-sm text-cyber-text-dim">Esta sala será eliminada automaticamente.</p>}
+              {ownerId === null && <p className="font-sans text-[14px] leading-relaxed text-cyber-text-dim">Esta sala será eliminada automaticamente.</p>}
             </>
           )}
 
-          <button type="button" onClick={onBack} className="min-h-11 px-4 py-3 font-mono text-sm tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
+          <button type="button" onClick={onBack} className="ds-btn-ghost min-h-12 w-full font-sans text-[15px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
             Voltar ao início
           </button>
         </div>
