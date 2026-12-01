@@ -74,6 +74,7 @@ export default function App() {
   const [nickname, setNickname] = useState('');
   const [chatSession, setChatSession] = useState<ChatSession | null>(null);
   const [expiredCode, setExpiredCode] = useState('');
+  const [expiredRoom, setExpiredRoom] = useState<{ id: string | null; ownerId: string | null } | null>(null);
   const [panicFlash, setPanicFlash] = useState(false);
   const escPressesRef = useRef<number[]>([]);
 
@@ -292,9 +293,29 @@ export default function App() {
     setScreen('chat');
   };
 
-  const handleExpired = (roomCode: string) => {
+  const handleExpired = (roomCode: string, roomId?: string | null, ownerId?: string | null) => {
     setExpiredCode(roomCode);
+    setExpiredRoom({ id: roomId ?? null, ownerId: ownerId ?? null });
     setScreen('expired');
+  };
+
+  const leaveExpiredRoom = async (roomId: string): Promise<string | null> => {
+    if (!profile?.id) return 'Não foi possível sair da sala. Inicia sessão e tenta novamente.';
+    const { error } = await supabase.from('room_members').delete().eq('room_id', roomId).eq('user_id', profile.id);
+    if (error) return 'Não foi possível sair da sala. Tenta novamente.';
+    clearParticipantCreds(expiredCode, nickname);
+    return null;
+  };
+
+  const deleteExpiredRoom = async (roomId: string): Promise<string | null> => {
+    const { error } = await supabase.rpc('delete_room_secure', { p_room_id: roomId });
+    if (error) {
+      const errorMessage = `${error.message} ${error.details ?? ''} ${error.hint ?? ''}`.toUpperCase();
+      if (errorMessage.includes('SALA_SEM_DONO')) return 'Esta sala será eliminada automaticamente.';
+      if (errorMessage.includes('NOT_OWNER')) return 'Não foi possível eliminar a sala: só o dono pode eliminá-la.';
+      return 'Não foi possível eliminar a sala. Tenta novamente.';
+    }
+    return null;
   };
 
   const handleLeave = useCallback(() => {
@@ -339,7 +360,7 @@ export default function App() {
     setScreen('home');
   };
 
-  const handleDashboardJoinRoom = async (roomCode: string, _roomId: string, _isPermanent: boolean) => {
+  const handleDashboardJoinRoom = async (roomCode: string, roomId: string, _isPermanent: boolean, ownerId?: string | null) => {
     const name = profile?.nickname || 'USER';
     setNickname(name);
 
@@ -360,8 +381,7 @@ export default function App() {
       const msg = (err as Error)?.message || '';
       if (msg.toUpperCase().includes('EXPIRADA')) {
         // Se a sala expirou, leva o utilizador para o ecrã de sala expirada
-        setExpiredCode(roomCode);
-        setScreen('expired');
+        handleExpired(roomCode, roomId, ownerId);
       } else {
         setToastMessage(msg.includes('JOIN_TOKEN_INVALIDO')
           ? 'Falta a chave desta sala neste dispositivo. Pede um novo convite.'
@@ -542,8 +562,13 @@ export default function App() {
           {screen === 'expired' && (
             <ExpiredScreen
               roomCode={expiredCode}
+              roomId={expiredRoom?.id ?? null}
+              ownerId={expiredRoom?.ownerId ?? null}
+              userId={profile?.id ?? null}
               onCreateNew={() => setScreen('create')}
               onBack={() => (profile ? setScreen('dashboard') : setScreen('home'))}
+              onLeaveRoom={leaveExpiredRoom}
+              onDeleteRoom={deleteExpiredRoom}
             />
           )}
 

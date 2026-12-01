@@ -15,11 +15,12 @@ import { useLongPress } from '@/lib/useLongPress';
 import { ModalShell } from '@/components/ui/ModalShell';
 import { SunSettingsIcon } from '@/components/ui/icons';
 import { StoriesScreen } from '@/components/dashboard/StoriesScreen';
+import { shouldShowRoom } from '@/lib/roomVisibility';
 
 interface DashboardScreenProps {
   profile: UserProfile;
   onSignOut: () => void;
-  onJoinRoom: (roomCode: string, roomId: string, isPermanent: boolean) => void;
+  onJoinRoom: (roomCode: string, roomId: string, isPermanent: boolean, ownerId?: string | null) => void;
   onCreateChannel: () => void;
   onJoinByCode: (code: string) => void;
   onOpenSettings: () => void;
@@ -484,13 +485,14 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
       // Sem isto, salas publicas temporarias ficavam marcadas como
       // permanentes no cliente e o media nunca era apagado ao sair.
       const { data } = await supabase.rpc('find_room_by_code', { p_code: room.code });
-      const isPermanent = (data as any)?.[0]?.is_permanent ?? false;
-      onJoinRoom(room.code, room.id, isPermanent);
+      const roomDetails = (data as { is_permanent?: boolean; owner_id?: string | null }[] | null)?.[0];
+      const isPermanent = roomDetails?.is_permanent ?? false;
+      onJoinRoom(room.code, room.id, isPermanent, roomDetails?.owner_id ?? null);
     } catch {
       alert('Falha ao entrar na sala. Tenta novamente.');
     }
   };
-  const handleJoinExisting = (rm: RoomMember) => { const r = (rm as any).rooms; if (r) onJoinRoom(r.code, r.id, r.is_permanent); };
+  const handleJoinExisting = (rm: RoomMember) => { const r = (rm as any).rooms; if (r) onJoinRoom(r.code, r.id, r.is_permanent, r.owner_id ?? null); };
 
   const handleArchive = async (id: string) => {
     if (isSystemRoom(id)) return;
@@ -539,6 +541,7 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
   const filteredRooms = rooms.filter((rm) => {
     const r = (rm as any).rooms; 
     if (!r) return false; 
+    if (!shouldShowRoom(r.expires_at ?? null, !!r.is_permanent)) return false;
     
     // Esconder a sala de sistema do EiVORAK da lista (ela terá um botão dedicado)
     if (r.is_system_room) return false;
