@@ -86,7 +86,9 @@ export function HomeScreen({ onNavigate, onLogin, isGuest, hasAccount, onOpenSet
             <div className="mt-5 border-t border-cyber-border pt-4">
               <button type="button" onClick={onLogin} className="ds-btn-ghost flex min-h-11 w-full items-center justify-center gap-2 px-2 font-sans text-[13px] text-cyber-text-dim hover:text-cyber-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
                 <User size={16} aria-hidden="true" />
-                {isGuest ? 'Criar conta para ter salas permanentes' : 'Entrar com a tua conta'}
+                <span className="whitespace-nowrap text-center">
+                  {isGuest ? 'Criar conta (salas permanentes)' : 'Entrar com a tua conta'}
+                </span>
               </button>
             </div>
           )}
