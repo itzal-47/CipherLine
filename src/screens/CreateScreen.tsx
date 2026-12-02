@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
-import { Radar, X, AlertCircle, Check, Loader2, Info, Hash, Lock } from 'lucide-react';
+import { motion, useReducedMotion } from 'framer-motion';
+import { ArrowLeft, AlertCircle, Check, Info, Lock, Loader2, Share2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { generateRoomCode } from '@/lib/crypto';
 import { saveParticipantCreds } from '@/lib/device';
 import { joinRoomSecure } from '@/lib/participant';
 import { CopyButton } from '@/components/CopyButton';
-import { Typewriter } from '@/components/Typewriter';
 import type { BurnConfig } from '@/types';
 import { CRYPTO_V2_CREATE } from '@/lib/flags';
 import { generateRoomSecret } from '@/lib/cryptoV2';
@@ -37,7 +36,72 @@ type CodeType = 'auto' | 'custom';
 type Duration = 'temp' | 'permanent';
 type Visibility = 'private' | 'public';
 
+interface SegmentOption {
+  label: string;
+  value: string;
+  disabled?: boolean;
+}
+
+function SegmentGroup({ label, value, options, onChange, tone = 'green' }: {
+  label: string;
+  value: string;
+  options: SegmentOption[];
+  onChange: (value: string) => void;
+  tone?: 'green' | 'amber';
+}) {
+  const selectedClass = tone === 'amber'
+    ? 'border-cyber-amber/50 bg-cyber-amber/10 text-cyber-amber'
+    : 'border-cyber-green/50 bg-cyber-green/10 text-cyber-green';
+  const idleClass = tone === 'amber'
+    ? 'hover:border-cyber-amber/30'
+    : 'hover:border-cyber-green/30 hover:text-cyber-text';
+
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="grid grid-cols-2 gap-2"
+      onKeyDown={(event) => {
+        if (!['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(event.key)) return;
+        event.preventDefault();
+        const enabledOptions = options.filter((option) => !option.disabled);
+        const currentIndex = enabledOptions.findIndex((option) => option.value === value);
+        const offset = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
+        const nextIndex = (currentIndex + offset + enabledOptions.length) % enabledOptions.length;
+        const nextOption = enabledOptions[nextIndex];
+        if (!nextOption) return;
+        onChange(nextOption.value);
+        Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'))
+          .find((button) => button.dataset.radioValue === nextOption.value)
+          ?.focus();
+      }}
+    >
+      {options.map((option) => {
+        const selected = value === option.value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            aria-disabled={option.disabled || undefined}
+            aria-label={option.label}
+            data-radio-value={option.value}
+            tabIndex={selected ? 0 : -1}
+            disabled={option.disabled}
+            onClick={() => onChange(option.value)}
+            className={`flex min-h-11 items-center justify-center rounded-md border px-3 py-2 text-center font-sans text-[14px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyber-green disabled:cursor-not-allowed disabled:opacity-50 ${selected ? selectedClass : `border-cyber-border bg-cyber-panel/50 text-cyber-text-dim ${idleClass}`}`}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function CreateScreen({ nickname, onBack, onChannelCreated, isGuest, userId, userNickname }: CreateScreenProps) {
+  const reduceMotion = useReducedMotion();
   const [codeType, setCodeType] = useState<CodeType>('auto');
   const [duration, setDuration] = useState<Duration>('temp');
   const [deadManDays, setDeadManDays] = useState<number | null>(null);
@@ -50,7 +114,7 @@ export function CreateScreen({ nickname, onBack, onChannelCreated, isGuest, user
   const [showInvite, setShowInvite] = useState(false);
   const [createdCryptoVersion, setCreatedCryptoVersion] = useState<1 | 2>(1);
   const [, setParticipantId] = useState('');
-  const [status, setStatus] = useState('INICIALIZANDO CANAL SEGURO...');
+  const [status, setStatus] = useState('À espera de participantes…');
   const [error, setError] = useState('');
   const [phase, setPhase] = useState<'config' | 'creating' | 'waiting'>('config');
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
@@ -123,7 +187,7 @@ export function CreateScreen({ nickname, onBack, onChannelCreated, isGuest, user
     });
 
     if (roomErr || !room || room.length === 0) {
-      setError(roomErr?.message?.includes('JÁ EM USO') ? 'CÓDIGO JÁ EM USO' : 'FALHA AO CRIAR CANAL');
+      setError(roomErr?.message?.includes('JÁ EM USO') ? 'Esse código já está em uso. Escolhe outro.' : 'Não foi possível criar a sala. Tenta outra vez.');
       setPhase('config');
       return;
     }
@@ -134,8 +198,8 @@ export function CreateScreen({ nickname, onBack, onChannelCreated, isGuest, user
     let joined;
     try {
       joined = await joinRoomSecure(code, userNickname || nickname, userId || null, joinToken);
-    } catch (err) {
-      setError((err as Error).message || 'FALHA AO REGISTRAR PARTICIPANTE');
+    } catch {
+      setError('Não foi possível registar a tua participação. Tenta outra vez.');
       setPhase('config');
       return;
     }
@@ -145,7 +209,7 @@ export function CreateScreen({ nickname, onBack, onChannelCreated, isGuest, user
       saveRoomSecret(code, secret);
     }
     setParticipantId(joined.participantId);
-    setStatus('AGUARDANDO PARTICIPANTES...');
+    setStatus('À espera de participantes…');
     setPhase('waiting');
 
     if (SECURE_READS) {
@@ -169,359 +233,224 @@ export function CreateScreen({ nickname, onBack, onChannelCreated, isGuest, user
 
   if (phase === 'waiting') {
     return (
-      <div className="flex h-full flex-col items-center justify-center px-6">
-        <button
-          onClick={onBack}
-          className="absolute left-4 top-4 flex items-center gap-1 font-mono text-xs tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-red"
-        >
-          <X size={14} />
-          CANCELAR
-        </button>
+      <div className="flex h-full flex-col overflow-hidden px-4">
+        <header className="flex min-h-16 shrink-0 items-center gap-3 border-b border-cyber-border py-2">
+          <button type="button" onClick={onBack} aria-label="Voltar" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-cyber-text-dim hover:bg-cyber-panel hover:text-cyber-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
+            <ArrowLeft size={20} aria-hidden="true" />
+          </button>
+          <h1 className="font-sans text-xl font-semibold text-cyber-text">Sala criada</h1>
+        </header>
 
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.5 }}
-          className="w-full max-w-md"
+        <motion.main
+          initial={reduceMotion ? false : { opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: reduceMotion ? 0 : 0.22 }}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-5 pb-[calc(20px+env(safe-area-inset-bottom))]"
         >
-          <div className="glass clip-hud p-8 text-center">
-            <div className="mb-3 font-mono text-xs tracking-widest text-cyber-text-dim">
-              CÓDIGO DO CANAL
+          <section className="ds-glass mx-auto w-full max-w-md rounded-lg p-5 text-center sm:p-6">
+            <div className="mb-4 flex items-center justify-center gap-2 font-sans text-[15px] text-cyber-text-dim" role="status" aria-live="polite">
+              <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-cyber-green" />
+              {status}
             </div>
-            <div className="mb-4 flex items-center justify-center gap-3">
-              <h2 className="break-all font-mono text-4xl font-bold tracking-[0.12em] text-cyber-green glow-green sm:text-5xl" translate="no">
-                {roomCode}
-              </h2>
-            </div>
+            <p className="mb-2 font-sans text-[14px] text-cyber-text-dim">Código da sala</p>
+            <h2 className="break-all font-mono text-3xl font-semibold leading-tight text-cyber-text sm:text-4xl" translate="no">
+              {roomCode}
+            </h2>
+            <CopyButton
+              text={roomCode}
+              label="Copiar código"
+              copiedLabel="Copiado"
+              className="ds-btn-secondary mt-4 min-h-11 px-4 !font-sans !text-[14px] !font-medium !tracking-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green"
+              labelClassName="!text-cyber-green"
+            />
+
             {createdCryptoVersion === 2 ? (
               <>
-                <div className="mb-4 inline-flex min-h-8 items-center gap-2 rounded border border-cyber-green/30 bg-cyber-green/10 px-3 font-mono text-xs text-cyber-green">
-                  <Lock size={14} aria-hidden="true" /> Sala cifrada
+                <div className="mx-auto mt-4 inline-flex min-h-11 items-center gap-2 rounded-md border border-cyber-green/30 bg-cyber-green/10 px-3 font-sans text-[13px] text-cyber-green">
+                  <Lock size={16} aria-hidden="true" /> Sala cifrada
                 </div>
-                <button
-                  onClick={() => setShowInvite(true)}
-                  className="clip-hud-sm mt-4 min-h-12 w-full border border-cyber-green/40 bg-cyber-green/10 px-5 py-3 font-mono text-sm font-bold tracking-widest text-cyber-green transition-colors hover:bg-cyber-green/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyber-green/60"
-                >
-                  CONVIDAR
+                <button type="button" onClick={() => setShowInvite(true)} className="ds-btn-primary mt-3 flex min-h-12 w-full items-center justify-center gap-2 font-sans text-[15px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyber-green">
+                  <Share2 size={18} aria-hidden="true" /> Abrir convite
                 </button>
-                <p className="mt-3 font-mono text-xs leading-relaxed text-cyber-text-dim">As pessoas com o convite podem ler o histórico. Neste dispositivo, o segredo fica guardado para voltar a abrir a sala.</p>
+                <p className="mt-3 text-left font-sans text-[13px] leading-relaxed text-cyber-text-dim">
+                  Envia o convite (link ou QR) à pessoa com quem queres falar.
+                </p>
+                <p className="mt-2 text-left font-sans text-[13px] leading-relaxed text-cyber-text-dim">
+                  Quem tiver o convite pode ler o histórico desta sala. Neste dispositivo, a chave fica guardada para voltares a abrir a sala.
+                </p>
               </>
             ) : (
-              <CopyButton text={roomCode} label="COPIAR CÓDIGO" />
+              <p className="mt-3 text-left font-sans text-[13px] leading-relaxed text-cyber-text-dim">
+                Partilha o código com a pessoa com quem queres falar.
+              </p>
             )}
+
             {duration === 'permanent' && !isGuest && (
-              <div className="mt-3 font-mono text-[10px] tracking-widest text-cyber-cyan/50">
-                [ SALA PERMANENTE ]
-              </div>
+              <p className="mt-3 font-sans text-[13px] text-cyber-text-dim">Sala permanente</p>
             )}
             {visibility === 'public' && !isGuest && (
-              <div className="mt-1 font-mono text-[10px] tracking-widest text-cyber-cyan/50">
-                [ CANAL PÚBLICO ]
-              </div>
+              <p className="mt-1 font-sans text-[13px] text-cyber-text-dim">Sala pública</p>
             )}
-          </div>
-
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.3 }}
-            className="mt-6 flex flex-col items-center"
-          >
-            <div className="relative mb-4 flex h-24 w-24 items-center justify-center">
-              <motion.div
-                className="absolute inset-0 rounded-full border border-cyber-green/30"
-                animate={{ scale: [0.8, 1.4], opacity: [0.8, 0] }}
-                transition={{ duration: 2, repeat: Infinity, ease: 'easeOut' }}
-              />
-              <motion.div
-                className="absolute inset-0 rounded-full border border-cyber-green/20"
-                animate={{ scale: [0.8, 1.4], opacity: [0.6, 0] }}
-                transition={{ duration: 2, repeat: Infinity, ease: 'easeOut', delay: 0.5 }}
-              />
-              <Radar size={32} className="text-cyber-green animate-radar" />
-            </div>
-            <div className="font-mono text-sm tracking-widest text-cyber-cyan glow-cyan">
-              <Typewriter text={status} speed={30} />
-            </div>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ delay: 1 }}
-              className="mt-4 font-mono text-xs tracking-widest text-cyber-text-faint"
-            >
-              {createdCryptoVersion === 2 ? 'ENVIA O CONVITE (LINK OU QR) AO TEU CONTATO' : 'COMPARTILHE O CÓDIGO COM SEU CONTATO'}
-            </motion.div>
-          </motion.div>
+          </section>
 
           <InviteSheet open={showInvite && createdCryptoVersion === 2 && !!getRoomSecret(roomCode)} roomCode={roomCode} secret={getRoomSecret(roomCode) ?? ''} onClose={() => setShowInvite(false)} />
-        </motion.div>
+        </motion.main>
       </div>
     );
   }
 
   return (
-    <div className="flex h-full flex-col items-center overflow-y-auto px-6 py-16">
-      <button
-        onClick={onBack}
-        className="fixed left-4 top-4 z-10 flex items-center gap-1 font-mono text-xs tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-red"
-      >
-        <X size={14} />
-        VOLTAR
-      </button>
+    <div className="flex h-full flex-col overflow-hidden px-4">
+      <header className="flex min-h-16 shrink-0 items-center gap-3 border-b border-cyber-border py-2">
+        <button type="button" onClick={onBack} aria-label="Voltar" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-cyber-text-dim hover:bg-cyber-panel hover:text-cyber-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
+          <ArrowLeft size={20} aria-hidden="true" />
+        </button>
+        <h1 className="font-sans text-xl font-semibold text-cyber-text">Criar sala</h1>
+      </header>
 
-      <div className="m-auto w-full max-w-md">
-
-      <motion.div
-        initial={{ opacity: 0, y: -20 }}
+      <motion.main
+        initial={reduceMotion ? false : { opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-        className="mb-8 text-center"
+        transition={{ duration: reduceMotion ? 0 : 0.22 }}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-4 pb-6"
       >
-        <h2 className="font-mono text-2xl font-bold tracking-[0.15em] text-cyber-green glow-green">
-          CRIAR CANAL
-        </h2>
-      </motion.div>
+        <div className="mx-auto w-full max-w-md space-y-4">
+          {error && <p role="alert" className="rounded-md border border-cyber-red/30 bg-cyber-red/5 p-3 font-sans text-[14px] leading-relaxed text-cyber-red">{error}</p>}
 
-      {error && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          className="mb-4 font-mono text-xs text-cyber-red glow-red"
-        >
-          {`[!] ${error}`}
-        </motion.div>
-      )}
+          {isGuest && (
+            <div className="ds-glass flex items-start gap-3 rounded-lg p-4">
+              <Info size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-cyber-green" />
+              <p className="font-sans text-[13px] leading-relaxed text-cyber-text-dim">
+                Como convidado só podes criar salas temporárias. Cria uma conta para teres salas permanentes.
+              </p>
+            </div>
+          )}
 
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.2 }}
-        className="w-full max-w-md space-y-6"
-      >
-        {/* Nome do canal */}
-        <div className="glass clip-hud p-5">
-          <div className="mb-3 font-mono text-xs tracking-widest text-cyber-text-dim">
-            NOME DO CANAL
-          </div>
-          <input
-            type="text"
-            value={roomName}
-            onChange={(e) => setRoomName(e.target.value)}
-            maxLength={60}
-            placeholder="Ex: Amigos, Família, Projeto X (opcional)"
-            className="w-full bg-transparent font-mono text-sm text-cyber-green placeholder-cyber-text-faint focus:outline-none"
-          />
-          <p className="mt-2 font-mono text-[10px] text-cyber-text-faint">
-            SÓ APARECE VISUALMENTE — NÃO SUBSTITUI O CÓDIGO DE ACESSO
-          </p>
-        </div>
+          <section className="ds-glass rounded-lg p-4">
+            <label htmlFor="room-name" className="mb-2 block font-sans text-[14px] text-cyber-text">Nome da sala</label>
+            <input id="room-name" name="room-name" type="text" value={roomName} onChange={(event) => setRoomName(event.target.value)} maxLength={60} placeholder="Ex.: Amigos, família ou projeto (opcional)" autoComplete="off" className="ds-field w-full font-sans text-cyber-text placeholder:text-cyber-text-faint focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green/60" />
+            <p className="mt-2 font-sans text-[13px] leading-relaxed text-cyber-text-dim">O nome aparece na sala, mas não substitui o código de acesso.</p>
+          </section>
 
-        {/* Code type */}
-        <div className="glass clip-hud p-5">
-          <div className="mb-3 font-mono text-xs tracking-widest text-cyber-text-dim">
-            TIPO DE CÓDIGO
-          </div>
-          <div className="flex gap-3">
-            <button
-              onClick={() => setCodeType('auto')}
-              className={`clip-hud-sm flex-1 px-4 py-3 font-mono text-xs tracking-widest transition-colors ${
-                codeType === 'auto'
-                  ? 'border border-cyber-green/40 bg-cyber-green/10 text-cyber-green'
-                  : 'border border-cyber-border text-cyber-text-dim hover:text-cyber-text'
-              }`}
-            >
-              GERAR AUTOMATICAMENTE
-            </button>
-            <button
-              onClick={() => setCodeType('custom')}
-              className={`clip-hud-sm flex-1 px-4 py-3 font-mono text-xs tracking-widest transition-colors ${
-                codeType === 'custom'
-                  ? 'border border-cyber-cyan/40 bg-cyber-cyan/10 text-cyber-cyan'
-                  : 'border border-cyber-border text-cyber-text-dim hover:text-cyber-text'
-              }`}
-            >
-              ESCOLHER MEU CÓDIGO
-            </button>
-          </div>
-
-          {codeType === 'custom' && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              className="overflow-hidden"
-            >
-              <input
-                type="text"
-                value={customCode}
-                onChange={(e) => handleCustomCodeChange(e.target.value)}
-                maxLength={24}
-                placeholder="MEU-CANAL-SECRETO"
-                className="mt-4 w-full bg-transparent font-mono text-lg tracking-widest text-cyber-cyan placeholder-cyber-text-faint focus:outline-none"
-                autoFocus
-                style={{ textTransform: 'uppercase' }}
+          {!isGuest && (
+            <section className="ds-glass rounded-lg p-4">
+              <h2 className="mb-2 font-sans text-[14px] text-cyber-text">A sala é…</h2>
+              <SegmentGroup
+                label="Visibilidade da sala"
+                value={visibility}
+                onChange={(value) => setVisibility(value as Visibility)}
+                options={[{ label: 'Privada', value: 'private' }, { label: 'Pública', value: 'public' }]}
               />
-              <div className="mt-2 flex items-center gap-2">
-                {codeStatus === 'checking' && (
-                  <span className="flex items-center gap-1 font-mono text-[10px] text-cyber-text-dim">
-                    <Loader2 size={10} className="animate-spin" />
-                    VERIFICANDO...
-                  </span>
-                )}
-                {codeStatus === 'available' && (
-                  <span className="flex items-center gap-1 font-mono text-[10px] text-cyber-green glow-green">
-                    <Check size={10} />
-                    DISPONÍVEL
-                  </span>
-                )}
-                {codeStatus === 'taken' && (
-                  <span className="flex items-center gap-1 font-mono text-[10px] text-cyber-red glow-red">
-                    <AlertCircle size={10} />
-                    CÓDIGO JÁ EM USO
-                  </span>
-                )}
-                {codeStatus === 'idle' && customCode.length < 4 && customCode.length > 0 && (
-                  <span className="font-mono text-[10px] text-cyber-text-faint">
-                    MÍNIMO 4 CARACTERES
-                  </span>
-                )}
+              <p className="mt-2 font-sans text-[13px] leading-relaxed text-cyber-text-dim">
+                {visibility === 'private' ? 'Só quem tem o convite ou o código pode entrar.' : 'Qualquer conta pode encontrar esta sala.'}
+              </p>
+              {visibility === 'public' && (
+                <div className="mt-3 flex items-start gap-2 rounded-md border border-cyber-amber/25 bg-cyber-amber/5 p-3">
+                  <Info size={17} aria-hidden="true" className="mt-0.5 shrink-0 text-cyber-amber" />
+                  <p className="font-sans text-[13px] leading-relaxed text-cyber-amber">As salas públicas não são privadas: qualquer conta pode ler as mensagens.</p>
+                </div>
+              )}
+              {visibility === 'public' && (
+                <div className="mt-3">
+                  <label htmlFor="room-topic" className="mb-2 block font-sans text-[14px] text-cyber-text">Descrição (opcional)</label>
+                  <input id="room-topic" name="room-topic" type="text" value={topic} onChange={(event) => setTopic(event.target.value)} maxLength={100} placeholder="Sobre o que é esta sala?" autoComplete="off" className="ds-field w-full font-sans text-cyber-text placeholder:text-cyber-text-faint focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green/60" />
+                </div>
+              )}
+            </section>
+          )}
+
+          <section className="ds-glass rounded-lg p-4">
+            <h2 className="mb-2 font-sans text-[14px] text-cyber-text">Código da sala</h2>
+            <SegmentGroup
+              label="Tipo de código"
+              value={codeType}
+              onChange={(value) => setCodeType(value as CodeType)}
+              options={[{ label: 'Gerar automaticamente', value: 'auto' }, { label: 'Escolher código', value: 'custom' }]}
+            />
+            <p className="mt-2 font-sans text-[13px] leading-relaxed text-cyber-text-dim">
+              {codeType === 'auto' ? 'É gerado um código para esta sala.' : 'Escolhe um código com pelo menos 4 caracteres.'}
+            </p>
+
+            {codeType === 'custom' && (
+              <div className="mt-3">
+                <label htmlFor="custom-room-code" className="mb-2 block font-sans text-[14px] text-cyber-text">Código personalizado</label>
+                <input
+                  id="custom-room-code"
+                  name="custom-room-code"
+                  type="text"
+                  value={customCode}
+                  onChange={(event) => handleCustomCodeChange(event.target.value)}
+                  maxLength={24}
+                  placeholder="EXEMPLO-1234"
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  className="ds-field w-full font-mono text-lg uppercase text-cyber-text placeholder:font-sans placeholder:text-[14px] placeholder:normal-case placeholder:text-cyber-text-faint focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green/60"
+                />
+                <div className="mt-2 min-h-6" role="status" aria-live="polite">
+                  {codeStatus === 'checking' && <span className="flex items-center gap-2 font-sans text-[13px] text-cyber-text-dim"><Loader2 size={16} aria-hidden="true" className={reduceMotion ? '' : 'animate-spin'} />A verificar…</span>}
+                  {codeStatus === 'available' && <span className="flex items-center gap-2 font-sans text-[13px] text-cyber-green"><Check size={16} aria-hidden="true" />Disponível</span>}
+                  {codeStatus === 'taken' && <span className="flex items-center gap-2 font-sans text-[13px] text-cyber-red"><AlertCircle size={16} aria-hidden="true" />Já em uso</span>}
+                  {codeStatus === 'idle' && customCode.length > 0 && customCode.length < 4 && <span className="font-sans text-[13px] text-cyber-text-dim">O código precisa de pelo menos 4 caracteres.</span>}
+                </div>
+                {codeStatus === 'taken' && <p role="alert" className="mt-1 font-sans text-[13px] leading-relaxed text-cyber-red">Esse código já está em uso. Escolhe outro.</p>}
+                <div className="mt-3 flex items-start gap-2 rounded-md border border-cyber-amber/25 bg-cyber-amber/5 p-3">
+                  <Info size={17} aria-hidden="true" className="mt-0.5 shrink-0 text-cyber-amber" />
+                  <p className="font-sans text-[13px] leading-relaxed text-cyber-amber">Os códigos personalizados são mais fáceis de adivinhar. Escolhe algo difícil de prever.</p>
+                </div>
               </div>
-              <div className="mt-3 flex items-start gap-2 rounded border border-cyber-amber/20 bg-cyber-amber/5 px-3 py-2">
-                <Info size={12} className="mt-0.5 shrink-0 text-cyber-amber" />
-                <span className="font-mono text-[10px] leading-relaxed text-cyber-amber/70">
-                  CÓDIGOS PERSONALIZADOS SÃO MAIS FÁCEIS DE ADIVINHAR — USE ALGO NÃO ÓBVIO PARA MAIS SEGURANÇA
-                </span>
-              </div>
-            </motion.div>
+            )}
+          </section>
+
+          <section className="ds-glass rounded-lg p-4">
+            <h2 className="mb-2 font-sans text-[14px] text-cyber-text">Duração</h2>
+            <SegmentGroup
+              label="Duração da sala"
+              value={duration}
+              onChange={(value) => setDuration(value as Duration)}
+              options={[{ label: 'Temporária · 24 h', value: 'temp' }, { label: 'Permanente', value: 'permanent', disabled: isGuest }]}
+            />
+            <p className="mt-2 font-sans text-[13px] leading-relaxed text-cyber-text-dim">
+              {isGuest
+                ? 'Como convidado só podes criar salas temporárias.'
+                : duration === 'temp'
+                  ? 'A sala expira após 24 h de inatividade.'
+                  : deadManDays
+                    ? `A sala será eliminada se ninguém enviar mensagens durante ${deadManDays} dias.`
+                    : 'A sala fica ativa até a eliminares, mesmo vazia.'}
+            </p>
+          </section>
+
+          {duration === 'permanent' && !isGuest && (
+            <section className="ds-glass rounded-lg p-4">
+              <h2 className="mb-2 font-sans text-[14px] text-cyber-text">Aviso de inatividade</h2>
+              <SegmentGroup
+                label="Prazo de eliminação por inatividade"
+                value={deadManDays === null ? 'none' : String(deadManDays)}
+                onChange={(value) => setDeadManDays(value === 'none' ? null : Number(value))}
+                tone="amber"
+                options={[{ label: 'Sem limite', value: 'none' }, { label: '30 dias', value: '30' }, { label: '90 dias', value: '90' }, { label: '180 dias', value: '180' }]}
+              />
+              <p className="mt-2 font-sans text-[13px] leading-relaxed text-cyber-text-dim">
+                {deadManDays ? `Se ninguém enviar mensagens durante ${deadManDays} dias, a sala e o seu conteúdo serão eliminados.` : 'A sala não será eliminada por inatividade.'}
+              </p>
+            </section>
           )}
         </div>
+      </motion.main>
 
-        {/* Visibility */}
-        {!isGuest && (
-          <div className="glass clip-hud p-5">
-            <div className="mb-3 font-mono text-xs tracking-widest text-cyber-text-dim">
-              VISIBILIDADE
-            </div>
-            <div className="flex gap-3">
-              <button
-                onClick={() => setVisibility('private')}
-                className={`clip-hud-sm flex-1 px-4 py-3 font-mono text-xs tracking-widest transition-colors ${
-                  visibility === 'private'
-                    ? 'border border-cyber-green/40 bg-cyber-green/10 text-cyber-green'
-                    : 'border border-cyber-border text-cyber-text-dim hover:text-cyber-text'
-                }`}
-              >
-                <Lock size={12} className="mb-1 mx-auto" />
-                PRIVADO
-              </button>
-              <button
-                onClick={() => setVisibility('public')}
-                className={`clip-hud-sm flex-1 px-4 py-3 font-mono text-xs tracking-widest transition-colors ${
-                  visibility === 'public'
-                    ? 'border border-cyber-cyan/40 bg-cyber-cyan/10 text-cyber-cyan'
-                    : 'border border-cyber-border text-cyber-text-dim hover:text-cyber-text'
-                }`}
-              >
-                <Hash size={12} className="mb-1 mx-auto" />
-                PÚBLICO
-              </button>
-            </div>
-            {visibility === 'public' && (
-              <>
-                <p className="mt-3 rounded border border-cyber-amber/30 bg-cyber-amber/5 p-3 font-mono text-xs leading-relaxed text-cyber-amber">Canais públicos não são privados: qualquer conta pode ler as mensagens.</p>
-                <input
-                  type="text"
-                  value={topic}
-                  onChange={(e) => setTopic(e.target.value)}
-                  maxLength={100}
-                  placeholder="Tópico/descrição do canal (opcional)"
-                  className="mt-3 w-full bg-transparent font-mono text-sm text-cyber-cyan placeholder-cyber-text-faint focus:outline-none"
-                />
-              </>
-            )}
-          </div>
-        )}
-
-        {/* Duration */}
-        <div className="glass clip-hud p-5">
-          <div className="mb-3 font-mono text-xs tracking-widest text-cyber-text-dim">
-            DURAÇÃO DA SALA
-          </div>
-          <div className="flex gap-3">
-            <button
-              onClick={() => setDuration('temp')}
-              className={`clip-hud-sm flex-1 px-4 py-3 font-mono text-xs tracking-widest transition-colors ${
-                duration === 'temp'
-                  ? 'border border-cyber-green/40 bg-cyber-green/10 text-cyber-green'
-                  : 'border border-cyber-border text-cyber-text-dim hover:text-cyber-text'
-              }`}
-            >
-              TEMPORÁRIA · 24H
-            </button>
-            <button
-              onClick={() => setDuration('permanent')}
-              disabled={isGuest}
-              className={`clip-hud-sm flex-1 px-4 py-3 font-mono text-xs tracking-widest transition-colors disabled:cursor-not-allowed disabled:opacity-30 ${
-                duration === 'permanent' && !isGuest
-                  ? 'border border-cyber-cyan/40 bg-cyber-cyan/10 text-cyber-cyan'
-                  : 'border border-cyber-border text-cyber-text-dim hover:text-cyber-text'
-              }`}
-            >
-              PERMANENTE
-            </button>
-          </div>
-          <div className="mt-2 font-mono text-[10px] leading-relaxed text-cyber-text-faint">
-            {isGuest
-              ? 'MODO CONVIDADO — APENAS SALAS TEMPORÁRIAS. CRIE UMA CONTA PARA SALAS PERMANENTES'
-              : duration === 'temp'
-                ? 'A SALA EXPIRA APÓS 24H DE INATIVIDADE'
-                : 'A SALA PERMANECE ATIVA INDEFINIDAMENTE, MESMO VAZIA'}
-          </div>
+      <footer className="shrink-0 border-t border-cyber-border bg-cyber-bg py-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
+        <div className="mx-auto w-full max-w-md">
+          <button
+            type="button"
+            onClick={handleCreate}
+            disabled={!canCreate() || phase === 'creating'}
+            className="ds-btn-primary flex h-12 min-h-12 w-full items-center justify-center gap-2 font-sans text-[15px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyber-green disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {phase === 'creating' ? 'A criar…' : 'Criar sala'}
+          </button>
         </div>
-
-        {duration === 'permanent' && !isGuest && (
-          <div className="glass clip-hud p-5">
-            <div className="mb-3 font-mono text-xs tracking-widest text-cyber-text-dim">
-              GATILHO DE INATIVIDADE
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {[
-                { label: 'DESATIVADO', value: null },
-                { label: '30 DIAS', value: 30 },
-                { label: '90 DIAS', value: 90 },
-                { label: '180 DIAS', value: 180 },
-              ].map((opt) => (
-                <button
-                  key={opt.label}
-                  onClick={() => setDeadManDays(opt.value)}
-                  className={`clip-hud-sm px-3 py-2 font-mono text-[10px] tracking-widest transition-colors ${
-                    deadManDays === opt.value
-                      ? 'border border-cyber-amber/40 bg-cyber-amber/10 text-cyber-amber'
-                      : 'border border-cyber-border text-cyber-text-dim hover:text-cyber-text'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-            <div className="mt-2 font-mono text-[10px] leading-relaxed text-cyber-text-faint">
-              {deadManDays
-                ? `SE NINGUÉM ENVIAR MENSAGEM POR ${deadManDays} DIAS, A SALA E TUDO NELA É APAGADO PERMANENTEMENTE`
-                : 'A SALA NUNCA É APAGADA POR INATIVIDADE'}
-            </div>
-          </div>
-        )}
-
-        <motion.button
-          whileHover={canCreate() ? { scale: 1.02 } : {}}
-          whileTap={canCreate() ? { scale: 0.98 } : {}}
-          onClick={handleCreate}
-          disabled={!canCreate()}
-          className="clip-hud-sm flex w-full items-center justify-center gap-2 border border-cyber-green/30 bg-cyber-green/5 px-6 py-4 font-mono text-sm font-bold tracking-widest text-cyber-green transition-colors hover:bg-cyber-green/10 hover:shadow-[0_0_20px_rgba(0,255,157,0.2)] disabled:opacity-30 disabled:hover:bg-cyber-green/5"
-        >
-          INICIALIZAR CANAL
-        </motion.button>
-      </motion.div>
-      </div>
+      </footer>
     </div>
   );
 }
