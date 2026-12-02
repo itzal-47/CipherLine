@@ -21,7 +21,7 @@ import { formatUnreadCount, getUnreadMenuLabel, mergeUnreadCounts, type RoomUnre
 interface DashboardScreenProps {
   profile: UserProfile;
   onSignOut: () => void;
-  onJoinRoom: (roomCode: string, roomId: string, isPermanent: boolean, ownerId?: string | null) => void;
+  onJoinRoom: (roomCode: string, roomId: string, isPermanent: boolean, isOwner: boolean, hasOwner: boolean) => void;
   onCreateChannel: () => void;
   onJoinByCode: (code: string) => void;
   onOpenSettings: () => void;
@@ -536,7 +536,14 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
     }
   };
   const handleAcceptFriend = async (id: string) => { await supabase.from('friendships').update({ status: 'accepted' }).eq('id', id); loadFriends(); };
-  const handleMessageFriend = async (friendId: string) => { const { data } = await supabase.rpc('find_or_create_dm', { p_other_user_id: friendId }); if (data && data.length > 0) onJoinRoom(data[0].room_code, data[0].room_id, true); };
+  const handleMessageFriend = async (friendId: string) => {
+    const { data } = await supabase.rpc('find_or_create_dm', { p_other_user_id: friendId });
+    if (data && data.length > 0) {
+      const { data: room } = await supabase.from('rooms').select('owner_id').eq('id', data[0].room_id).maybeSingle();
+      const ownerId = room?.owner_id;
+      onJoinRoom(data[0].room_code, data[0].room_id, true, ownerId === profile.id, ownerId != null);
+    }
+  };
   const handleJoinPublic = async (room: PublicRoom) => {
     try {
       await supabase
@@ -548,7 +555,8 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
       const { data } = await supabase.rpc('find_room_by_code', { p_code: room.code });
       const roomDetails = (data as { is_permanent?: boolean; owner_id?: string | null }[] | null)?.[0];
       const isPermanent = roomDetails?.is_permanent ?? false;
-      onJoinRoom(room.code, room.id, isPermanent, roomDetails?.owner_id ?? null);
+      const ownerId = roomDetails?.owner_id;
+      onJoinRoom(room.code, room.id, isPermanent, ownerId === profile.id, ownerId != null);
     } catch {
       alert('Falha ao entrar na sala. Tenta novamente.');
     }
@@ -562,7 +570,7 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
         if (!error) updateUnreadState(r.id, { roomId: r.id, unreadCount: 0, markedUnread: false });
       } catch { /* A entrada na sala não depende da marcação de leitura. */ }
     })();
-    onJoinRoom(r.code, r.id, r.is_permanent, r.owner_id ?? null);
+    onJoinRoom(r.code, r.id, r.is_permanent, r.owner_id === profile.id, r.owner_id != null);
   };
 
   const handleArchive = async (id: string) => {

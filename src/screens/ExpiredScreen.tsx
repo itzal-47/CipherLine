@@ -6,21 +6,20 @@ import { ModalShell } from '@/components/ui/ModalShell';
 interface ExpiredScreenProps {
   roomCode: string;
   roomId: string | null;
-  ownerId: string | null;
-  userId: string | null;
+  isOwner: boolean;
+  hasOwner: boolean;
   onCreateNew: () => void;
   onBack: () => void;
   onLeaveRoom: (roomId: string) => Promise<string | null>;
   onDeleteRoom: (roomId: string) => Promise<string | null>;
 }
 
-export function ExpiredScreen({ roomCode, roomId, ownerId, userId, onCreateNew, onBack, onLeaveRoom, onDeleteRoom }: ExpiredScreenProps) {
+export function ExpiredScreen({ roomCode, roomId, isOwner, hasOwner, onCreateNew, onBack, onLeaveRoom, onDeleteRoom }: ExpiredScreenProps) {
   const reduceMotion = useReducedMotion();
   const [confirmAction, setConfirmAction] = useState<'leave' | 'delete' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   const cancelRef = useRef<HTMLButtonElement>(null);
-  const isOwner = Boolean(userId && ownerId === userId);
   const actionLabel = confirmAction === 'delete' ? 'Eliminar sala' : 'Sair da sala';
 
   const confirm = async () => {
@@ -78,13 +77,12 @@ export function ExpiredScreen({ roomCode, roomId, ownerId, userId, onCreateNew, 
             <button type="button" onClick={() => { setActionError(null); setConfirmAction('delete'); }} className="ds-btn-danger flex min-h-12 w-full items-center justify-center gap-2 font-sans text-[15px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-red">
               <AlertTriangle size={16} aria-hidden="true" /> Eliminar sala
             </button>
+          ) : hasOwner ? (
+            <button type="button" onClick={() => { setActionError(null); setConfirmAction('leave'); }} className="ds-btn-secondary flex min-h-12 w-full items-center justify-center font-sans text-[15px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
+              Sair da sala
+            </button>
           ) : (
-            <>
-              <button type="button" onClick={() => { setActionError(null); setConfirmAction('leave'); }} className="ds-btn-secondary flex min-h-12 w-full items-center justify-center font-sans text-[15px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
-                Sair da sala
-              </button>
-              {ownerId === null && <p className="font-sans text-[14px] leading-relaxed text-cyber-text-dim">Esta sala será eliminada automaticamente.</p>}
-            </>
+            <p className="font-sans text-[14px] leading-relaxed text-cyber-text-dim">Esta sala será eliminada automaticamente.</p>
           )}
 
           <button type="button" onClick={onBack} className="ds-btn-ghost min-h-12 w-full font-sans text-[15px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green">
