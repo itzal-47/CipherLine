@@ -74,7 +74,7 @@ export default function App() {
   const [nickname, setNickname] = useState('');
   const [chatSession, setChatSession] = useState<ChatSession | null>(null);
   const [expiredCode, setExpiredCode] = useState('');
-  const [expiredRoom, setExpiredRoom] = useState<{ id: string | null; ownerId: string | null } | null>(null);
+  const [expiredRoom, setExpiredRoom] = useState<{ id: string | null; isOwner: boolean; hasOwner: boolean } | null>(null);
   const [panicFlash, setPanicFlash] = useState(false);
   const escPressesRef = useRef<number[]>([]);
 
@@ -293,9 +293,9 @@ export default function App() {
     setScreen('chat');
   };
 
-  const handleExpired = (roomCode: string, roomId?: string | null, ownerId?: string | null) => {
+  const handleExpired = (roomCode: string, roomId: string | null, isOwner: boolean, hasOwner: boolean) => {
     setExpiredCode(roomCode);
-    setExpiredRoom({ id: roomId ?? null, ownerId: ownerId ?? null });
+    setExpiredRoom({ id: roomId ?? null, isOwner, hasOwner });
     setScreen('expired');
   };
 
@@ -360,7 +360,7 @@ export default function App() {
     setScreen('home');
   };
 
-  const handleDashboardJoinRoom = async (roomCode: string, roomId: string, _isPermanent: boolean, ownerId?: string | null) => {
+  const handleDashboardJoinRoom = async (roomCode: string, roomId: string, _isPermanent: boolean, isOwner: boolean, hasOwner: boolean) => {
     const name = profile?.nickname || 'USER';
     setNickname(name);
 
@@ -381,7 +381,7 @@ export default function App() {
       const msg = (err as Error)?.message || '';
       if (msg.toUpperCase().includes('EXPIRADA')) {
         // Se a sala expirou, leva o utilizador para o ecrã de sala expirada
-        handleExpired(roomCode, roomId, ownerId);
+        handleExpired(roomCode, roomId, isOwner, hasOwner);
       } else {
         setToastMessage(msg.includes('JOIN_TOKEN_INVALIDO')
           ? 'Falta a chave desta sala neste dispositivo. Pede um novo convite.'
@@ -563,8 +563,8 @@ export default function App() {
             <ExpiredScreen
               roomCode={expiredCode}
               roomId={expiredRoom?.id ?? null}
-              ownerId={expiredRoom?.ownerId ?? null}
-              userId={profile?.id ?? null}
+              isOwner={expiredRoom?.isOwner ?? false}
+              hasOwner={expiredRoom?.hasOwner ?? false}
               onCreateNew={() => setScreen('create')}
               onBack={() => (profile ? setScreen('dashboard') : setScreen('home'))}
               onLeaveRoom={leaveExpiredRoom}
