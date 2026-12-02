@@ -256,18 +256,19 @@ export function CreateScreen({ nickname, onBack, onChannelCreated, isGuest, user
             <h2 className="break-all font-mono text-3xl font-semibold leading-tight text-cyber-text sm:text-4xl" translate="no">
               {roomCode}
             </h2>
-            <CopyButton
-              text={roomCode}
-              label="Copiar código"
-              copiedLabel="Copiado"
-              className="ds-btn-secondary mt-4 min-h-11 px-4 !font-sans !text-[14px] !font-medium !tracking-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green"
-              labelClassName="!text-cyber-green"
-            />
-
             {createdCryptoVersion === 2 ? (
               <>
-                <div className="mx-auto mt-4 inline-flex min-h-11 items-center gap-2 rounded-md border border-cyber-green/30 bg-cyber-green/10 px-3 font-sans text-[13px] text-cyber-green">
-                  <Lock size={16} aria-hidden="true" /> Sala cifrada
+                <div className="mt-4 flex items-center justify-center gap-2">
+                  <CopyButton
+                    text={roomCode}
+                    label="Copiar código"
+                    copiedLabel="Copiado"
+                    className="ds-btn-secondary !h-11 !min-h-11 px-4 !font-sans !text-[14px] !font-medium !tracking-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green"
+                    labelClassName="!text-cyber-green"
+                  />
+                  <div className="inline-flex h-11 min-h-11 items-center gap-2 rounded-md bg-cyber-green/10 px-3 font-sans text-[13px] text-cyber-green">
+                    <Lock size={16} aria-hidden="true" /> Sala cifrada
+                  </div>
                 </div>
                 <button type="button" onClick={() => setShowInvite(true)} className="ds-btn-primary mt-3 flex min-h-12 w-full items-center justify-center gap-2 font-sans text-[15px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyber-green">
                   <Share2 size={18} aria-hidden="true" /> Abrir convite
@@ -280,9 +281,18 @@ export function CreateScreen({ nickname, onBack, onChannelCreated, isGuest, user
                 </p>
               </>
             ) : (
-              <p className="mt-3 text-left font-sans text-[13px] leading-relaxed text-cyber-text-dim">
-                Partilha o código com a pessoa com quem queres falar.
-              </p>
+              <>
+                <CopyButton
+                  text={roomCode}
+                  label="Copiar código"
+                  copiedLabel="Copiado"
+                  className="ds-btn-secondary mt-4 !h-11 !min-h-11 px-4 !font-sans !text-[14px] !font-medium !tracking-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green"
+                  labelClassName="!text-cyber-green"
+                />
+                <p className="mt-3 text-left font-sans text-[13px] leading-relaxed text-cyber-text-dim">
+                  Partilha o código com a pessoa com quem queres falar.
+                </p>
+              </>
             )}
 
             {duration === 'permanent' && !isGuest && (
@@ -328,8 +338,8 @@ export function CreateScreen({ nickname, onBack, onChannelCreated, isGuest, user
 
           <section className="ds-glass rounded-lg p-4">
             <label htmlFor="room-name" className="mb-2 block font-sans text-[14px] text-cyber-text">Nome da sala</label>
-            <input id="room-name" name="room-name" type="text" value={roomName} onChange={(event) => setRoomName(event.target.value)} maxLength={60} placeholder="Ex.: Amigos, família ou projeto (opcional)" autoComplete="off" className="ds-field w-full font-sans text-cyber-text placeholder:text-cyber-text-faint focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green/60" />
-            <p className="mt-2 font-sans text-[13px] leading-relaxed text-cyber-text-dim">O nome aparece na sala, mas não substitui o código de acesso.</p>
+            <input id="room-name" name="room-name" type="text" value={roomName} onChange={(event) => setRoomName(event.target.value)} maxLength={60} placeholder="Ex.: Amigos ou projeto" autoComplete="off" className="ds-field w-full font-sans text-cyber-text placeholder:text-cyber-text-faint focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green/60" />
+            <p className="mt-2 font-sans text-[13px] leading-relaxed text-cyber-text-dim">Opcional. O nome aparece na sala, mas não substitui o código de acesso.</p>
           </section>
 
           {!isGuest && (
