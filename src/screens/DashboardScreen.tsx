@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { Search, Plus, Hash, Lock, Archive, Pin, BellOff, MessageSquare, Trash2, Users, UserPlus, X, Check, Image as ImageIcon, Eye, EyeOff, Volume2, Sparkles, Mic, Square, ChevronLeft, ChevronRight, Zap, Copy, LayoutGrid } from 'lucide-react';
+import { Search, Plus, Hash, Archive, Pin, BellOff, MessageSquare, Trash2, Users, UserPlus, X, Check, Image as ImageIcon, Eye, EyeOff, Volume2, Sparkles, Mic, Square, ChevronLeft, ChevronRight, Zap, Copy, LayoutGrid } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { encryptText } from '@/lib/crypto';
 import { getImageUrl } from '@/lib/media';
@@ -11,8 +11,13 @@ import { DECRYPT_FAILED, NO_KEY } from '@/lib/cryptoV2';
 import { getRoomSecret } from '@/lib/roomKeys';
 import { SECURE_READS } from '@/lib/flags';
 import { RoomActionMenu } from '@/components/dashboard/RoomActionMenu';
+import { ArchivedRoomsModal } from '@/components/dashboard/ArchivedRoomsModal';
+import { AddFriendModal } from '@/components/dashboard/AddFriendModal';
+import { CreateRoomModal } from '@/components/dashboard/CreateRoomModal';
+import { JoinCodeModal } from '@/components/dashboard/JoinCodeModal';
 import { useLongPress } from '@/lib/useLongPress';
 import { ModalShell } from '@/components/ui/ModalShell';
+import { Toast } from '@/components/ui/Toast';
 import { SunSettingsIcon } from '@/components/ui/icons';
 import { StoriesScreen } from '@/components/dashboard/StoriesScreen';
 import { shouldShowRoom } from '@/lib/roomVisibility';
@@ -53,6 +58,9 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
   const [showCreate, setShowCreate] = useState(false);
   const [showJoinCode, setShowJoinCode] = useState(false);
   const [joinCode, setJoinCode] = useState('');
+  const [joinCodeError, setJoinCodeError] = useState<string | null>(null);
+  const [publicJoinError, setPublicJoinError] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [focusMode, setFocusMode] = useState(() => localStorage.getItem('cipherline_focus') === 'true');
   const [dashboardBgUrl, setDashboardBgUrl] = useState<string | null>(null);
@@ -112,6 +120,10 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
   const [showAddFriend, setShowAddFriend] = useState(false);
   const [friendSearch, setFriendSearch] = useState('');
   const [searchResults, setSearchResults] = useState<UserProfile[]>([]);
+  const [addingFriendId, setAddingFriendId] = useState<string | null>(null);
+  const [friendAddFeedback, setFriendAddFeedback] = useState<{ type: 'error' | 'success'; message: string } | null>(null);
+
+  const closeToast = useCallback(() => setToastMessage(null), []);
 
   useEffect(() => {
     if (searchOpen || search) searchInputRef.current?.focus({ preventScroll: true });
@@ -508,7 +520,13 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
     const { data } = await supabase.rpc('find_user_for_friend', { p_search: friendSearch.trim() });
     if (data) setSearchResults(data as UserProfile[]);
   };
+  const openAddFriendModal = () => {
+    setFriendAddFeedback(null);
+    setShowAddFriend(true);
+  };
   const handleAddFriend = async (friendId: string) => {
+    setAddingFriendId(friendId);
+    setFriendAddFeedback(null);
     try {
       // Evita duplicados: verifica se ja existe pedido/amizade em qualquer direcao
       const { data: existing } = await supabase
@@ -517,22 +535,22 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
         .or(`and(user_id.eq.${profile.id},friend_id.eq.${friendId}),and(user_id.eq.${friendId},friend_id.eq.${profile.id})`)
         .maybeSingle();
       if (existing) {
-        alert('Ja existe um pedido ou amizade com este utilizador.');
+        setFriendAddFeedback({ type: 'error', message: 'Já existe um pedido ou amizade com esta pessoa.' });
         return;
       }
       const { error } = await supabase
         .from('friendships')
         .insert({ user_id: profile.id, friend_id: friendId, status: 'pending' });
       if (error) {
-        alert('Falha ao adicionar amigo.');
+        setFriendAddFeedback({ type: 'error', message: 'Não foi possível adicionar. Tenta outra vez.' });
         return;
       }
-      setShowAddFriend(false);
-      setFriendSearch('');
-      setSearchResults([]);
+      setFriendAddFeedback({ type: 'success', message: 'Pedido enviado.' });
       loadFriends();
     } catch {
-      alert('Falha ao adicionar amigo.');
+      setFriendAddFeedback({ type: 'error', message: 'Não foi possível adicionar. Tenta outra vez.' });
+    } finally {
+      setAddingFriendId(null);
     }
   };
   const handleAcceptFriend = async (id: string) => { await supabase.from('friendships').update({ status: 'accepted' }).eq('id', id); loadFriends(); };
@@ -545,6 +563,7 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
     }
   };
   const handleJoinPublic = async (room: PublicRoom) => {
+    setPublicJoinError(null);
     try {
       await supabase
         .from('room_members')
@@ -558,7 +577,7 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
       const ownerId = roomDetails?.owner_id;
       onJoinRoom(room.code, room.id, isPermanent, ownerId === profile.id, ownerId != null);
     } catch {
-      alert('Falha ao entrar na sala. Tenta novamente.');
+      setPublicJoinError('Não foi possível entrar na sala. Tenta outra vez.');
     }
   };
   const handleJoinExisting = (rm: RoomMember) => {
@@ -606,14 +625,24 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
       return false;
     }
   };
-  const handleJoinByCode = () => { if (joinCode.trim()) { onJoinByCode(joinCode.trim().toUpperCase()); setJoinCode(''); setShowJoinCode(false); } };
+  const handleJoinByCode = () => {
+    if (!joinCode.trim()) return;
+    setJoinCodeError(null);
+    try {
+      onJoinByCode(joinCode.trim().toUpperCase());
+      setJoinCode('');
+      setShowJoinCode(false);
+    } catch {
+      setJoinCodeError('Não foi possível entrar na sala. Tenta outra vez.');
+    }
+  };
 
   const handleOpenEivorak = () => {
     const eivorakRoom = rooms.find(r => (r as any).rooms?.is_system_room);
     if (eivorakRoom) {
       handleJoinExisting(eivorakRoom);
     } else {
-      alert('Sala do EiVORAK não encontrada. Tenta novamente em instantes.');
+      setToastMessage('Sala do EiVORAK não encontrada. Tenta novamente em instantes.');
     }
   };
 
@@ -764,7 +793,7 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
               )}
               <div className="flex items-center justify-between">
                 <p className="font-mono text-[11px] text-cyber-text-dim">A tua lista ({friends.length})</p>
-                <button onClick={() => setShowAddFriend(true)} className="flex min-h-11 items-center gap-2 font-mono text-[11px] text-cyber-cyan hover:text-cyber-green"><UserPlus size={16} aria-hidden="true" /> Adicionar</button>
+                <button onClick={openAddFriendModal} className="flex min-h-11 items-center gap-2 font-mono text-[11px] text-cyber-cyan hover:text-cyber-green"><UserPlus size={16} aria-hidden="true" /> Adicionar</button>
               </div>
               {friends.map(f => (
                 <div key={f.id} className="glass clip-hud-sm p-3 flex items-center justify-between">
@@ -783,6 +812,7 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
           {!loading && tab === 'publicos' && filteredPublic.length === 0 && <EmptyState text="Não há salas públicas por agora." />}
           {!loading && tab !== 'publicos' && tab !== 'amigos' && filteredRooms.length === 0 && <EmptyState text="Ainda não tens conversas. Cria uma sala ou entra com um código." />}
 
+          {tab === 'publicos' && publicJoinError && <p role="alert" className="mb-3 font-sans text-[13px] leading-relaxed text-cyber-red">{publicJoinError}</p>}
           {tab === 'publicos' && filteredPublic.map((room) => (
             <RoomItem key={room.id} name={room.code} topic={room.topic || ''} lastMessage={`${room.member_count} membros`} timestamp={relativeTime(room.created_at)} unreadCount={0} isPublic onClick={() => handleJoinPublic(room)} />
           ))}
@@ -825,7 +855,7 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
         </motion.button>
       </div>
 
-      {/* MODAIS (Mantidos: Story Creator, Story Viewer, Add Friend, Create, Join, Archived) */}
+      {/* Modais de stories; os outros fluxos usam componentes do design system. */}
       <AnimatePresence>{showStoryCreator && (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={closeStoryCreator}>
           <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} onClick={(e) => e.stopPropagation()} className="glass clip-hud mx-6 w-full max-w-sm border-cyber-cyan/20 p-6 overflow-y-auto max-h-[90vh]">
@@ -939,38 +969,45 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
         </motion.div>
       )}</AnimatePresence>
 
-      <AnimatePresence>{showAddFriend && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={() => setShowAddFriend(false)}>
-          <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} onClick={(e) => e.stopPropagation()} className="glass clip-hud mx-6 w-full max-w-sm border-cyber-green/20 p-6">
-            <div className="flex items-center justify-between mb-4"><span className="font-mono text-sm tracking-widest text-cyber-green">ADICIONAR AMIGO</span><button onClick={() => setShowAddFriend(false)} className="text-cyber-text-dim hover:text-cyber-red"><X size={16} /></button></div>
-            <div className="flex gap-2 mb-4">
-              <input type="text" value={friendSearch} onChange={e => setFriendSearch(e.target.value)} placeholder="ID ou Nickname" className="flex-1 bg-transparent border border-cyber-border px-3 py-2 font-mono text-sm text-cyber-green focus:border-cyber-green/50 focus:outline-none" />
-              <button onClick={handleSearchFriend} className="clip-hud-sm border border-cyber-green/30 bg-cyber-green/10 px-4 py-2 font-mono text-xs text-cyber-green hover:bg-cyber-green/20"><Search size={14} /></button>
-            </div>
-            <div className="space-y-2 max-h-60 overflow-y-auto">
-              {searchResults.map(u => (
-                <div key={u.id} className="flex items-center justify-between p-2 border border-cyber-border bg-cyber-panel/50">
-                  <div className="flex items-center gap-2">
-                    <div className="h-8 w-8 rounded-full bg-cyber-bg flex items-center justify-center border border-cyber-border">
-                      {u.avatar_path ? <img src={imageUrls[u.avatar_path] || ''} className="h-full w-full rounded-full object-cover" /> : <Users size={14} className="text-cyber-text-dim" />}
-                    </div>
-                    <div><p className="font-mono text-xs text-cyber-text">{u.display_name || u.nickname}</p></div>
-                  </div>
-                  <button onClick={() => handleAddFriend(u.id)} className="font-mono text-[10px] text-cyber-cyan hover:text-cyber-green flex items-center gap-1"><UserPlus size={12} /> ADD</button>
-                </div>
-              ))}
-            </div>
-          </motion.div>
-        </motion.div>
-      )}</AnimatePresence>
-
-      <AnimatePresence>{showCreate && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={() => setShowCreate(false)}><motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} onClick={(e) => e.stopPropagation()} className="glass clip-hud mx-6 max-w-sm border-cyber-green/20 p-6"><p className="mb-4 font-mono text-sm tracking-widest text-cyber-green">NOVO CANAL</p><div className="space-y-2"><button onClick={() => { setShowCreate(false); onCreateChannel(); }} className="clip-hud-sm flex w-full items-center gap-3 border border-cyber-green/30 bg-cyber-green/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-green transition-colors hover:bg-cyber-green/20"><Hash size={16} />CRIAR CANAL</button><button onClick={() => { setShowCreate(false); setShowJoinCode(true); }} className="clip-hud-sm flex w-full items-center gap-3 border border-cyber-cyan/30 bg-cyber-cyan/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-cyan transition-colors hover:bg-cyber-cyan/20"><Lock size={16} />ENTRAR COM CÓDIGO</button></div><button onClick={() => setShowCreate(false)} className="mt-4 block w-full text-center font-mono text-[10px] tracking-widest text-cyber-text-faint transition-colors hover:text-cyber-red">CANCELAR</button></motion.div></motion.div>)}</AnimatePresence>
-
-      <AnimatePresence>{showJoinCode && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={() => setShowJoinCode(false)}><motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} onClick={(e) => e.stopPropagation()} className="glass clip-hud mx-6 max-w-sm border-cyber-cyan/20 p-6"><p className="mb-4 font-mono text-sm tracking-widest text-cyber-cyan">ENTRAR COM CÓDIGO</p><input type="text" value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} placeholder="CÓDIGO DO CANAL" maxLength={12} className="mb-4 w-full bg-transparent font-mono text-lg text-cyber-green placeholder-cyber-text-faint focus:outline-none" /><div className="flex gap-3"><button onClick={() => setShowJoinCode(false)} className="clip-hud-sm flex-1 border border-cyber-text-faint/30 px-4 py-3 font-mono text-xs tracking-widest text-cyber-text-dim transition-colors hover:text-cyber-text">CANCELAR</button><button onClick={handleJoinByCode} className="clip-hud-sm flex-1 border border-cyber-cyan/30 bg-cyber-cyan/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-cyan transition-colors hover:bg-cyber-cyan/20">ENTRAR</button></div></motion.div></motion.div>)}</AnimatePresence>
+      <AddFriendModal
+        open={showAddFriend}
+        query={friendSearch}
+        results={searchResults}
+        imageUrls={imageUrls}
+        addingUserId={addingFriendId}
+        feedback={friendAddFeedback}
+        onQueryChange={(value) => { setFriendSearch(value); setFriendAddFeedback(null); }}
+        onSearch={() => { setFriendAddFeedback(null); void handleSearchFriend(); }}
+        onAdd={(userId) => { void handleAddFriend(userId); }}
+        onClose={() => { setShowAddFriend(false); setFriendAddFeedback(null); }}
+      />
+      <CreateRoomModal
+        open={showCreate}
+        onClose={() => setShowCreate(false)}
+        onCreateRoom={() => { setShowCreate(false); onCreateChannel(); }}
+        onJoinByCode={() => { setShowCreate(false); setJoinCodeError(null); setShowJoinCode(true); }}
+      />
+      <JoinCodeModal
+        open={showJoinCode}
+        code={joinCode}
+        error={joinCodeError}
+        onCodeChange={(value) => { setJoinCode(value); setJoinCodeError(null); }}
+        onJoin={handleJoinByCode}
+        onClose={() => { setShowJoinCode(false); setJoinCodeError(null); }}
+      />
 
       {showStoriesScreen && <StoriesScreen storyGroups={storyGroups} myStories={myStories} imageUrls={imageUrls} seenStoryIds={seenStoryIds} onBack={handleStoriesBack} onOpenGroup={openStoryGroup} onAddStory={() => { setEditingStoryId(null); setShowStoryCreator(true); }} onOpenMine={() => openStoryGroup({ user_id: profile.id, profile, stories: myStories, has_unseen: false, is_own: true })} isLoading={storiesLoading} hasError={storiesError} />}
 
-      <AnimatePresence>{showArchived && (<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={() => setShowArchived(false)}><motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} onClick={(e) => e.stopPropagation()} className="glass clip-hud mx-6 max-w-sm max-h-[80vh] overflow-y-auto border-cyber-text-faint/20 p-6"><p className="mb-4 font-mono text-sm tracking-widest text-cyber-text-dim">ARQUIVADAS</p>{archivedRooms.length === 0 ? (<p className="py-4 text-center font-mono text-[10px] tracking-widest text-cyber-text-faint">NENHUMA CONVERSA ARQUIVADA</p>) : (<div className="space-y-2">{archivedRooms.map((rm) => { const roomData = (rm as any).rooms; if (!roomData) return null; return (<div key={rm.id} className="flex items-center gap-2"><span className="flex-1 truncate font-mono text-xs text-cyber-text-dim">{roomData.name || roomData.code}</span><button onClick={() => handleUnarchive(roomData.id)} className="font-mono text-[10px] tracking-widest text-cyber-cyan transition-colors hover:text-cyber-green">DESARQUIVAR</button></div>); })}</div>)}<button onClick={() => setShowArchived(false)} className="mt-4 block w-full text-center font-mono text-[10px] tracking-widest text-cyber-text-faint transition-colors hover:text-cyber-red">FECHAR</button></motion.div></motion.div>)}</AnimatePresence>
+      <ArchivedRoomsModal
+        open={showArchived}
+        rooms={archivedRooms.flatMap((room) => {
+          const roomData = (room as any).rooms;
+          return roomData ? [{ id: roomData.id, name: roomData.name || roomData.code, preview: previews.get(roomData.id)?.lastMessage || null }] : [];
+        })}
+        onClose={() => setShowArchived(false)}
+        onUnarchive={handleUnarchive}
+      />
+      <Toast message={toastMessage} onClose={closeToast} />
     </div>
   );
 }
