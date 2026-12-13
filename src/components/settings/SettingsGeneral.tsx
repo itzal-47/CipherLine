@@ -76,14 +76,14 @@ export function SettingsGeneral(props: SettingsGeneralProps) {
 
   return <div className="space-y-4">
     <SettingsSection title="Aparência">
-      <SettingsRow label="Modo de apresentação" description="Escolhe como a aplicação acompanha a luz do ambiente." control={
-        <div className="flex flex-wrap justify-end gap-1 rounded-md border border-cyber-border bg-cyber-panel p-1" role="radiogroup" aria-label="Modo de apresentação">
+      <SettingsRow variant="stacked" label="Modo de apresentação" description="Escolhe como a aplicação acompanha a luz do ambiente." control={
+        <div className="flex w-full flex-wrap gap-1 rounded-md border border-cyber-border bg-cyber-panel p-1" role="radiogroup" aria-label="Modo de apresentação">
           {modeOptions.map(({ value, label }) => <button key={value} type="button" role="radio" aria-checked={props.mode === value} onClick={() => props.onSetMode(value)} className={`min-h-11 rounded px-3 font-sans text-[13px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green ${props.mode === value ? 'bg-cyber-green/15 text-cyber-text' : 'text-cyber-text-dim hover:text-cyber-text'}`}>{label}</button>)}
         </div>
       } />
       <div className="mt-3 border-t border-cyber-border pt-3">
-        <SettingsRow label="Cor da aplicação" description="Escolhe a paleta principal." control={
-          <div className="flex flex-col gap-1 rounded-md border border-cyber-border bg-cyber-panel p-1" role="radiogroup" aria-label="Cor da aplicação">
+        <SettingsRow variant="stacked" label="Cor da aplicação" description="Escolhe a paleta principal." control={
+          <div className="flex w-full flex-col gap-1 rounded-md border border-cyber-border bg-cyber-panel p-1" role="radiogroup" aria-label="Cor da aplicação">
             {themeOptions.map(({ value, label }) => <button key={value} type="button" role="radio" aria-checked={props.theme === value} onClick={() => props.onSetTheme(value)} className={`min-h-11 rounded px-3 text-left font-sans text-[13px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green ${props.theme === value ? 'bg-cyber-green/15 text-cyber-text' : 'text-cyber-text-dim hover:text-cyber-text'}`}>{label}</button>)}
           </div>
         } />
@@ -117,8 +117,8 @@ export function SettingsGeneral(props: SettingsGeneralProps) {
     <SettingsSection title="Bloqueio rápido">
       <p className="mb-3 font-sans text-[13px] leading-relaxed text-cyber-text-dim">Define um PIN de 4 dígitos para bloquear rapidamente o acesso à conversa neste dispositivo.</p>
       <div className="flex flex-wrap items-center gap-2">
-        <input aria-label="PIN de 4 dígitos" type="password" inputMode="numeric" autoComplete="off" maxLength={4} value={pinValue} onChange={(event) => { setPinValue(event.target.value.replace(/\D/g, '').slice(0, 4)); setPinError(''); setPinStatus(''); }} placeholder={pinExists ? '••••' : '4 dígitos'} className="ds-field w-36 text-center font-mono tracking-[0.25em]" />
-        <button type="button" onClick={savePin} className="ds-btn-primary min-h-11 px-4 font-sans text-[14px]">Definir PIN</button>
+        <input aria-label="PIN de 4 dígitos" type="password" inputMode="numeric" autoComplete="off" maxLength={4} value={pinValue} onChange={(event) => { setPinValue(event.target.value.replace(/\D/g, '').slice(0, 4)); setPinError(''); setPinStatus(''); }} placeholder={pinExists ? '••••' : 'PIN'} className="ds-field min-w-[120px] flex-1 text-center font-mono tracking-[0.25em]" />
+        <button type="button" onClick={savePin} className="ds-btn-primary h-11 min-h-11 px-4 font-sans text-[14px]">Definir PIN</button>
         {pinExists && <button type="button" onClick={removePin} className="ds-btn-ghost min-h-11 px-4 font-sans text-[14px] text-cyber-red hover:text-cyber-red">Remover PIN</button>}
       </div>
       {pinError && <p role="alert" className="mt-2 font-sans text-[13px] leading-relaxed text-cyber-red">{pinError}</p>}

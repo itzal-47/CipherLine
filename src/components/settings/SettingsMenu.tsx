@@ -1,4 +1,4 @@
-import { ChevronRight, FileText, Info, Bug, MessageSquarePlus, User, UserRoundCog, Bell } from 'lucide-react';
+import { ChevronRight, FileText, Info, Bug, MessageSquarePlus, User, UserRoundCog, SlidersHorizontal } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 export type SettingsView = 'menu' | 'geral' | 'sobre' | 'termos' | 'bug' | 'sugestao' | 'conta' | 'perfil';
@@ -14,7 +14,7 @@ const accountItems: { view: SettingsView; icon: LucideIcon; label: string; descr
 ];
 
 const appItems: { view: SettingsView; icon: LucideIcon; label: string; description: string }[] = [
-  { view: 'geral', icon: Bell, label: 'Geral', description: 'Aparência, fundo, IA e bloqueio rápido.' },
+  { view: 'geral', icon: SlidersHorizontal, label: 'Geral', description: 'Aparência, fundo, IA e bloqueio rápido.' },
   { view: 'sobre', icon: Info, label: 'Sobre', description: 'Informações sobre o CipherLine.' },
   { view: 'termos', icon: FileText, label: 'Termos e privacidade', description: 'Consulta os termos e a política de privacidade.' },
   { view: 'bug', icon: Bug, label: 'Reportar um problema', description: 'Conta-nos o que não está a funcionar.' },
@@ -43,7 +43,7 @@ function MenuGroup({ title, items, onSelect }: { title: string; items: typeof ap
         <Icon size={19} className="shrink-0 text-cyber-green" aria-hidden="true" />
         <span className="min-w-0 flex-1">
           <span className="block font-sans text-[14px] text-cyber-text">{label}</span>
-          <span className="mt-0.5 block truncate font-sans text-[13px] text-cyber-text-dim">{description}</span>
+          <span className="mt-0.5 block font-sans text-[13px] leading-5 text-cyber-text-dim">{description}</span>
         </span>
         <ChevronRight size={17} className="shrink-0 text-cyber-text-faint" aria-hidden="true" />
       </button>)}
