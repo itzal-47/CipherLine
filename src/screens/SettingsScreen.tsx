@@ -6,6 +6,7 @@ import { getImageUrl, deleteStorageFile, uploadBackgroundImage } from '@/lib/med
 import type { UserProfile } from '@/types';
 import { PROFILE_COLUMNS } from '@/lib/columns';
 import { hasAiConsent } from '@/lib/aiConsent';
+import { matchesDeleteConfirmation } from '@/lib/deleteConfirmation';
 import { applyMode, getStoredMode, setStoredMode, type ThemeMode } from '@/lib/themeMode';
 import { SettingsShell } from '@/components/settings/SettingsShell';
 import { SettingsMenu, type SettingsView } from '@/components/settings/SettingsMenu';
@@ -33,6 +34,7 @@ export function SettingsScreen({ profile, onClose, onSignOut, onAccountDeleted, 
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [deletePhrase, setDeletePhrase] = useState('');
 
   // Perfil
   const [profileDisplayName, setProfileDisplayName] = useState(profile?.display_name || '');
@@ -88,12 +90,19 @@ export function SettingsScreen({ profile, onClose, onSignOut, onAccountDeleted, 
       event.preventDefault();
       if (showAvatarPicker) setShowAvatarPicker(false);
       else if (showDashBgPicker) setShowDashBgPicker(false);
+      else if (deleteConfirm) {
+        if (!deleting) {
+          setDeleteConfirm(false);
+          setDeletePhrase('');
+          setDeleteError('');
+        }
+      }
       else if (view !== 'menu') setView('menu');
       else onClose();
     };
     window.addEventListener('keydown', handleEscape);
     return () => window.removeEventListener('keydown', handleEscape);
-  }, [view, onClose, showAvatarPicker, showDashBgPicker]);
+  }, [view, onClose, showAvatarPicker, showDashBgPicker, deleteConfirm, deleting]);
 
   const saveProfile = async () => {
     if (!profile) return;
@@ -203,6 +212,19 @@ export function SettingsScreen({ profile, onClose, onSignOut, onAccountDeleted, 
     }
   };
 
+  const openDeleteModal = () => {
+    setDeleteError('');
+    setDeletePhrase('');
+    setDeleteConfirm(true);
+  };
+
+  const closeDeleteModal = () => {
+    if (deleting) return;
+    setDeleteConfirm(false);
+    setDeleteError('');
+    setDeletePhrase('');
+  };
+
   const viewTitles: Record<SettingsView, string> = {
     menu: 'Definições', geral: 'Geral', perfil: 'Perfil', conta: 'Conta', sobre: 'Sobre',
     termos: 'Termos e privacidade', bug: 'Reportar um problema', sugestao: 'Enviar sugestão',
@@ -261,10 +283,14 @@ export function SettingsScreen({ profile, onClose, onSignOut, onAccountDeleted, 
               onSubmitFeedback={submitFeedback}
               onSignOut={onSignOut}
               deleteConfirm={deleteConfirm}
-              setDeleteConfirm={setDeleteConfirm}
+              setDeleteConfirm={(open) => { if (open) openDeleteModal(); else closeDeleteModal(); }}
               deleting={deleting}
               deleteError={deleteError}
               onDeleteAccount={handleDeleteAccount}
+              deletePhrase={deletePhrase}
+              setDeletePhrase={setDeletePhrase}
+              onCloseDeleteModal={closeDeleteModal}
+              deletePhraseIsValid={matchesDeleteConfirmation(deletePhrase)}
             />
           </motion.div>
         )}
