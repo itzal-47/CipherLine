@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { Search, Plus, Hash, Archive, Pin, BellOff, MessageSquare, Trash2, Users, UserPlus, X, Check, Image as ImageIcon, Eye, EyeOff, Volume2, Sparkles, Mic, Square, ChevronLeft, ChevronRight, Zap, Copy, LayoutGrid } from 'lucide-react';
+import { Search, Plus, Hash, Archive, Pin, BellOff, MessageSquare, Trash2, Users, UserPlus, X, Check, Sparkles, Zap, Copy, LayoutGrid } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { encryptText } from '@/lib/crypto';
 import { getImageUrl } from '@/lib/media';
@@ -15,6 +15,8 @@ import { ArchivedRoomsModal } from '@/components/dashboard/ArchivedRoomsModal';
 import { AddFriendModal } from '@/components/dashboard/AddFriendModal';
 import { CreateRoomModal } from '@/components/dashboard/CreateRoomModal';
 import { JoinCodeModal } from '@/components/dashboard/JoinCodeModal';
+import { StoryCreatorModal } from '@/components/dashboard/StoryCreatorModal';
+import { StoryViewer } from '@/components/dashboard/StoryViewer';
 import { useLongPress } from '@/lib/useLongPress';
 import { ModalShell } from '@/components/ui/ModalShell';
 import { Toast } from '@/components/ui/Toast';
@@ -70,6 +72,7 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
   const [confirmRoom, setConfirmRoom] = useState<{ id: string; kind: 'leave' | 'delete'; name: string } | null>(null);
   const [confirmRoomError, setConfirmRoomError] = useState<string | null>(null);
   const cancelRoomConfirmRef = useRef<HTMLButtonElement>(null);
+  const cancelStoryDeleteRef = useRef<HTMLButtonElement>(null);
 
   const closeRoomMenu = useCallback(() => setRoomMenu(null), []);
   const openRoomMenu = useCallback((roomId: string, anchor: DOMRect) => setRoomMenu({ roomId, anchor }), []);
@@ -107,6 +110,11 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
   const [storyMediaType, setStoryMediaType] = useState<'text' | 'image' | 'audio'>('text');
   const [storyBurnTrigger, setStoryBurnTrigger] = useState<'none' | 'after_first_view' | 'after_reaction'>('none');
   const [storyUnlockAt, setStoryUnlockAt] = useState<string>('');
+  const [storyCreatorError, setStoryCreatorError] = useState<string | null>(null);
+  const [storySaving, setStorySaving] = useState(false);
+  const [storyDeleteId, setStoryDeleteId] = useState<string | null>(null);
+  const [storyDeleteError, setStoryDeleteError] = useState<string | null>(null);
+  const [storyDeleting, setStoryDeleting] = useState(false);
   const [isGlitching, setIsGlitching] = useState(false);
 
   // Inline Audio Recorder
@@ -382,7 +390,7 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
 
   const openStoryGroup = (group: StoryGroup) => {
     const firstStory = group.stories[0];
-    if (firstStory.unlock_at && new Date(firstStory.unlock_at) > new Date()) { alert('Este story está trancado no tempo. Aguarda mais um pouco.'); return; }
+    if (firstStory.unlock_at && new Date(firstStory.unlock_at) > new Date()) { setToastMessage('Esta story ainda está bloqueada. Volta mais tarde.'); return; }
     setActiveGroup(group); setStoryIndex(0);
   };
 
@@ -415,6 +423,7 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
 
   // --- CRIADOR DE STORIES ---
   const startRecording = async () => {
+    setStoryCreatorError(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mr = new MediaRecorder(stream);
@@ -423,7 +432,7 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
       mr.onstop = () => { const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' }); const file = new File([blob], 'gravacao.webm', { type: 'audio/webm' }); setStoryFile(file); setStoryMediaType('audio'); };
       mr.start(); setIsRecording(true); setRecordDuration(0);
       timerRef.current = setInterval(() => setRecordDuration(d => d + 1), 1000);
-    } catch { alert('Erro ao aceder ao microfone.'); }
+    } catch { setStoryCreatorError('Não foi possível aceder ao microfone. Verifica as permissões.'); }
   };
 
   const stopRecording = () => {
@@ -437,6 +446,9 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
 
   const handleSaveStory = async () => {
     if (!storyText.trim() && !storyFile) return;
+    setStorySaving(true);
+    setStoryCreatorError(null);
+    try {
     let mediaPath = null;
     if (storyFile) {
       const tempId = crypto.randomUUID(); const ext = storyFile.name.split('.').pop() || 'enc';
@@ -448,12 +460,33 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
     if (editingStoryId) await supabase.from('stories').update({ content_encrypted: encrypted, media_path: mediaPath, media_type: storyMediaType, burn_trigger: storyBurnTrigger, unlock_at: unlockTime }).eq('id', editingStoryId);
     else await supabase.from('stories').insert({ user_id: profile.id, content_encrypted: encrypted, media_path: mediaPath, media_type: storyMediaType, burn_trigger: storyBurnTrigger, unlock_at: unlockTime });
     setShowStoryCreator(false); setStoryText(''); setStoryFile(null); setEditingStoryId(null); setStoryMediaType('text'); setStoryBurnTrigger('none'); setStoryUnlockAt(''); loadStories();
+    } catch {
+      setStoryCreatorError('Não foi possível guardar a story. Tenta outra vez.');
+    } finally {
+      setStorySaving(false);
+    }
   };
 
   const handleDeleteStory = async (id: string) => {
-    if (!window.confirm('Apagar este story?')) return;
-    await supabase.from('stories').delete().eq('id', id);
-    setActiveGroup(null); loadStories();
+    setStoryDeleteError(null);
+    setStoryDeleteId(id);
+  };
+
+  const confirmDeleteStory = async () => {
+    if (!storyDeleteId) return;
+    setStoryDeleting(true);
+    setStoryDeleteError(null);
+    try {
+      const { error } = await supabase.from('stories').delete().eq('id', storyDeleteId);
+      if (error) throw error;
+      setStoryDeleteId(null);
+      setActiveGroup(null);
+      loadStories();
+    } catch {
+      setStoryDeleteError('Não foi possível apagar a story. Tenta outra vez.');
+    } finally {
+      setStoryDeleting(false);
+    }
   };
 
   // --- OUTRAS AÇÕES ---
@@ -855,119 +888,48 @@ export function DashboardScreen({ profile, onJoinRoom, onCreateChannel, onJoinBy
         </motion.button>
       </div>
 
-      {/* Modais de stories; os outros fluxos usam componentes do design system. */}
-      <AnimatePresence>{showStoryCreator && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={closeStoryCreator}>
-          <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} onClick={(e) => e.stopPropagation()} className="glass clip-hud mx-6 w-full max-w-sm border-cyber-cyan/20 p-6 overflow-y-auto max-h-[90vh]">
-            <div className="flex items-center justify-between mb-4">
-              <span className="font-mono text-sm tracking-widest text-cyber-cyan">{editingStoryId ? 'EDITAR STORY' : 'CRIAR STORY'}</span>
-              <button onClick={closeStoryCreator} aria-label="Fechar criação de story" className="flex h-11 w-11 items-center justify-center text-cyber-text-dim hover:text-cyber-red"><X size={16} /></button>
-            </div>
-            <textarea value={storyText} onChange={e => setStoryText(e.target.value)} placeholder="O que estás a pensar?" rows={3} className="w-full bg-transparent border border-cyber-border px-3 py-2 font-mono text-sm text-cyber-text placeholder:text-cyber-text-faint focus:border-cyber-cyan/50 focus:outline-none mb-3" />
-            {!isRecording ? (
-              <div className="flex flex-wrap gap-2 mb-4">
-                <label className="flex items-center gap-2 font-mono text-[10px] tracking-widest text-cyber-text-dim cursor-pointer hover:text-cyber-cyan border border-cyber-border px-2 py-1">
-                  <ImageIcon size={12} /> Imagem
-                  <input type="file" accept="image/*" className="hidden" onChange={e => { setStoryFile(e.target.files?.[0] || null); setStoryMediaType('image'); }} />
-                </label>
-                <button onClick={startRecording} className="flex items-center gap-2 font-mono text-[10px] tracking-widest text-cyber-text-dim hover:text-cyber-cyan border border-cyber-border px-2 py-1">
-                  <Mic size={12} /> Gravar Áudio
-                </button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-3 mb-4 bg-cyber-red/10 border border-cyber-red/30 p-2">
-                <div className="h-3 w-3 rounded-full bg-cyber-red animate-pulse" />
-                <span className="font-mono text-xs text-cyber-red">A GRAVAR... {recordDuration}s</span>
-                <button onClick={stopRecording} className="ml-auto text-cyber-red hover:text-white"><Square size={16} /></button>
-              </div>
-            )}
-            {storyFile && <p className="font-mono text-[9px] text-cyber-cyan truncate mb-2">Anexo: {storyFile.name}</p>}
-            <div className="space-y-2 mb-4">
-              <div>
-                <p className="font-mono text-[10px] text-cyber-text-dim mb-1">QUEIMAR STORY</p>
-                <select value={storyBurnTrigger} onChange={e => setStoryBurnTrigger(e.target.value as any)} className="w-full bg-cyber-bg border border-cyber-border px-2 py-1 font-mono text-xs text-cyber-text focus:outline-none">
-                  <option value="none">Nunca (Dura 24h)</option>
-                  <option value="after_first_view">Após 1ª visualização</option>
-                  <option value="after_reaction">Após uma reação</option>
-                </select>
-              </div>
-              <div>
-                <p className="font-mono text-[10px] text-cyber-text-dim mb-1">DESBLOQUEAR EM (OPCIONAL)</p>
-                <input type="datetime-local" value={storyUnlockAt} onChange={e => setStoryUnlockAt(e.target.value)} className="w-full bg-cyber-bg border border-cyber-border px-2 py-1 font-mono text-xs text-cyber-text focus:outline-none" />
-              </div>
-            </div>
-            <button onClick={handleSaveStory} disabled={!storyText.trim() && !storyFile} className="clip-hud-sm w-full border border-cyber-cyan/30 bg-cyber-cyan/10 px-4 py-3 font-mono text-xs tracking-widest text-cyber-cyan transition-colors hover:bg-cyber-cyan/20 disabled:opacity-30">{editingStoryId ? 'GUARDAR ALTERAÇÕES' : 'PUBLICAR'}</button>
-          </motion.div>
-        </motion.div>
-      )}</AnimatePresence>
-
-      <AnimatePresence>{activeGroup && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[100] flex flex-col bg-black/95 backdrop-blur-md">
-          <div className="flex gap-1 px-4 pt-4 w-full">
-            {activeGroup.stories.map((_, i) => (
-              <div key={i} className="h-1 flex-1 bg-white/20 rounded-full overflow-hidden">
-                {i === storyIndex && <motion.div className="h-full bg-white" initial={{ width: '0%' }} animate={{ width: '100%' }} transition={{ duration: 5, ease: 'linear' }} />}
-                {i < storyIndex && <div className="h-full bg-white" />}
-              </div>
-            ))}
-          </div>
-          <div className="flex justify-between items-center p-4">
-            <div className="flex items-center gap-2">
-              <div className="h-8 w-8 rounded-full overflow-hidden bg-cyber-panel border border-cyber-border">
-                {activeGroup.profile?.avatar_path && <img src={imageUrls[activeGroup.profile.avatar_path] || ''} className="h-full w-full object-cover" />}
-              </div>
-              <span className="font-mono text-sm text-white">{activeGroup.profile?.nickname}</span>
-              <span className="font-mono text-[10px] text-white/50">{relativeTime(activeGroup.stories[storyIndex].created_at)}</span>
-            </div>
-            <div className="flex items-center gap-3">
-              {activeGroup.is_own && (
-                <>
-                  <button onClick={() => handleDeleteStory(activeGroup.stories[storyIndex].id)} className="text-white/70 hover:text-red-500"><Trash2 size={18} /></button>
-                  {showViewers ? <button onClick={() => setShowViewers(false)} className="text-white/70 hover:text-white"><EyeOff size={18} /></button> : <button onClick={() => setShowViewers(true)} className="text-white/70 hover:text-white flex items-center gap-1 font-mono text-xs"><Eye size={18} /> {viewersList.length}</button>}
-                </>
-              )}
-              <button aria-label="Fechar visualizador de stories" onClick={handleStoriesBack} className="flex h-11 w-11 items-center justify-center text-white/70 hover:text-white"><X size={20} /></button>
-            </div>
-          </div>
-          <div className="flex-1 flex items-center justify-center p-4 relative group" onClick={() => { if(!showViewers) handleNextStory(); }}>
-            <button onClick={(e) => { e.stopPropagation(); handlePrevStory(); }} className={`absolute left-2 top-1/2 -translate-y-1/2 p-2 bg-black/50 rounded-full text-white transition-opacity ${storyIndex === 0 ? 'opacity-0' : 'opacity-100 hover:bg-black/80'}`}><ChevronLeft size={24} /></button>
-            <button onClick={(e) => { e.stopPropagation(); handleNextStory(); }} className="absolute right-2 top-1/2 -translate-y-1/2 p-2 bg-black/50 rounded-full text-white transition-opacity opacity-100 hover:bg-black/80"><ChevronRight size={24} /></button>
-            <div className="relative max-w-md w-full flex flex-col items-center justify-center" onClick={(e) => e.stopPropagation()}>
-              {activeGroup.stories[storyIndex].media_type === 'audio' && activeGroup.stories[storyIndex].media_path && (
-                 <div className="w-full max-w-sm p-6 glass clip-hud-sm border-cyber-cyan/30 flex flex-col items-center gap-4">
-                   <Volume2 size={40} className="text-cyber-cyan animate-pulse" />
-                   <audio src={imageUrls[activeGroup.stories[storyIndex].media_path] || ''} controls className="w-full" autoPlay />
-                 </div>
-              )}
-              {activeGroup.stories[storyIndex].media_type === 'image' && activeGroup.stories[storyIndex].media_path && <img src={imageUrls[activeGroup.stories[storyIndex].media_path] || ''} alt="" className="w-full rounded-lg object-contain max-h-[60vh]" />}
-              {activeGroup.stories[storyIndex].content_encrypted && (
-                <div className={`${activeGroup.stories[storyIndex].media_path ? 'mt-4' : 'py-12 text-center'}`}><p className="font-sans text-xl text-white drop-shadow-md">{activeGroup.stories[storyIndex].content_encrypted}</p></div>
-              )}
-              {!activeGroup.is_own && (
-                <button onClick={(e) => { e.stopPropagation(); handleGhostReaction(); }} className="mt-8 flex items-center gap-2 px-4 py-2 border border-cyber-magenta/40 bg-cyber-magenta/10 text-cyber-magenta font-mono text-xs tracking-widest hover:bg-cyber-magenta/20 transition-all">
-                  <Sparkles size={14} /> REAÇÃO FANTASMA
-                </button>
-              )}
-            </div>
-          </div>
-          {showViewers && activeGroup.is_own && (
-            <div className="absolute bottom-0 left-0 right-0 glass border-t border-cyber-border p-4 rounded-t-2xl bg-cyber-bg/95 backdrop-blur-xl max-h-[40vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-              <div className="flex items-center justify-between mb-3">
-                <span className="font-mono text-sm text-cyber-text tracking-widest flex items-center gap-2"><Eye size={16} /> VISUALIZAÇÕES ({viewersList.length})</span>
-              </div>
-              <div className="space-y-2">
-                {viewersList.length === 0 && <p className="font-mono text-xs text-cyber-text-dim">Ninguém viu ainda.</p>}
-                {viewersList.map(v => (
-                  <div key={v.id} className="flex items-center gap-2 text-sm font-mono text-cyber-text">
-                    {v.is_anonymous ? <EyeOff size={12} className="text-cyber-text-faint" /> : <Eye size={12} className="text-cyber-green" />}
-                    <span>{v.is_anonymous ? 'Anónimo' : v.profile?.nickname}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </motion.div>
-      )}</AnimatePresence>
+      <StoryCreatorModal
+        open={showStoryCreator}
+        editing={Boolean(editingStoryId)}
+        text={storyText}
+        file={storyFile}
+        burnTrigger={storyBurnTrigger}
+        unlockAt={storyUnlockAt}
+        recording={isRecording}
+        recordDuration={recordDuration}
+        saving={storySaving}
+        error={storyCreatorError}
+        onTextChange={(value) => { setStoryText(value); setStoryCreatorError(null); }}
+        onFileChange={(file) => { setStoryFile(file); setStoryMediaType('image'); setStoryCreatorError(null); }}
+        onRemoveFile={() => { setStoryFile(null); setStoryMediaType('text'); }}
+        onBurnTriggerChange={setStoryBurnTrigger}
+        onUnlockAtChange={setStoryUnlockAt}
+        onStartRecording={startRecording}
+        onStopRecording={stopRecording}
+        onClose={closeStoryCreator}
+        onSave={handleSaveStory}
+      />
+      {activeGroup && <StoryViewer
+        group={activeGroup}
+        index={storyIndex}
+        imageUrls={imageUrls}
+        viewers={viewersList}
+        showViewers={showViewers}
+        onNext={handleNextStory}
+        onPrevious={handlePrevStory}
+        onClose={handleStoriesBack}
+        onDelete={() => handleDeleteStory(activeGroup.stories[storyIndex].id)}
+        onToggleViewers={() => setShowViewers((shown) => !shown)}
+        onReact={handleGhostReaction}
+        formatTime={relativeTime}
+      />}
+      <ModalShell open={Boolean(storyDeleteId)} onClose={() => { if (!storyDeleting) { setStoryDeleteId(null); setStoryDeleteError(null); } }} title="Apagar esta story?" tone="danger" icon={<Trash2 size={20} aria-hidden="true" />} initialFocusRef={cancelStoryDeleteRef} footer={<div className="flex gap-2">
+        <button ref={cancelStoryDeleteRef} type="button" onClick={() => { setStoryDeleteId(null); setStoryDeleteError(null); }} disabled={storyDeleting} className="ds-btn-secondary min-h-11 flex-1 font-sans text-[14px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-green disabled:opacity-50">Cancelar</button>
+        <button type="button" onClick={confirmDeleteStory} disabled={storyDeleting} className="ds-btn-danger min-h-11 flex-1 font-sans text-[14px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyber-red disabled:opacity-50">{storyDeleting ? 'A apagar…' : 'Apagar'}</button>
+      </div>}>
+        <p className="font-sans text-[14px] leading-relaxed text-cyber-text-dim">A story deixa de estar visível para todos.</p>
+        {storyDeleteError && <p role="alert" className="mt-3 font-sans text-[13px] leading-relaxed text-cyber-red">{storyDeleteError}</p>}
+      </ModalShell>
 
       <AddFriendModal
         open={showAddFriend}
