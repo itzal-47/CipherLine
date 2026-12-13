@@ -20,6 +20,7 @@ const SettingsScreen = lazy(() => import('@/screens/SettingsScreen').then((modul
 const CreateScreen = lazy(() => import('@/screens/CreateScreen').then((module) => ({ default: module.CreateScreen })));
 const JoinScreen = lazy(() => import('@/screens/JoinScreen').then((module) => ({ default: module.JoinScreen })));
 const LoginScreen = lazy(() => import('@/screens/LoginScreen').then((module) => ({ default: module.LoginScreen })));
+const ResetPasswordScreen = lazy(() => import('@/screens/ResetPasswordScreen').then((module) => ({ default: module.ResetPasswordScreen })));
 
 function ScreenLoadingFallback() {
   return (
@@ -79,6 +80,7 @@ export default function App() {
   const escPressesRef = useRef<number[]>([]);
 
   const [session, setSession] = useState<any>(null);
+  const [passwordRecovery, setPasswordRecovery] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [isGuest, setIsGuest] = useState(false);
@@ -190,7 +192,8 @@ export default function App() {
 
     bootstrap();
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, s) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, s) => {
+      if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true);
       (async () => {
         setSession(s);
         if (s) {
@@ -478,6 +481,20 @@ export default function App() {
     );
   }
 
+  if (passwordRecovery) {
+    return (
+      <div className="app-viewport relative w-screen overflow-hidden bg-cyber-bg">
+        <Scanlines />
+        <Suspense fallback={<ScreenLoadingFallback />}>
+          <ResetPasswordScreen
+            onComplete={() => { setPasswordRecovery(false); setScreen('dashboard'); }}
+            onCancel={async () => { await supabase.auth.signOut(); setPasswordRecovery(false); setScreen('home'); }}
+          />
+        </Suspense>
+      </div>
+    );
+  }
+
   return (
     <div className="app-viewport relative w-screen overflow-hidden bg-cyber-bg">
       {!suppressScanlines && <Scanlines />}
@@ -505,7 +522,7 @@ export default function App() {
         >
           <Suspense fallback={<ScreenLoadingFallback />}>
           {screen === 'login' && (
-            <LoginScreen onGuest={handleGuest} onAuthSuccess={handleAuthSuccess} />
+            <LoginScreen onBack={() => setScreen('home')} onGuest={handleGuest} onAuthSuccess={handleAuthSuccess} />
           )}
 
           {screen === 'dashboard' && profile && (
